@@ -1,24 +1,12 @@
 /**
  * src/config/env.ts
- *
- * Single source of truth for all environment variables.
- *
- * Uses Zod to validate every variable at process startup.
- * Any missing or malformed variable produces a structured field-error table
- * and terminates the process — fail-fast before accepting any traffic.
- *
- * All process.env access is centralised here; nowhere else in the codebase
- * reads process.env directly.
  */
 
 import dotenv from "dotenv";
 import path from "path";
 import { z } from "zod";
 
-// Load .env relative to the project root (dorgz_backend/) regardless of cwd.
 dotenv.config({ path: path.resolve(__dirname, "../../.env") });
-
-// ─── Schema ───────────────────────────────────────────────────────────────────
 
 const envSchema = z.object({
   // Server
@@ -31,36 +19,27 @@ const envSchema = z.object({
     .enum(["trace", "debug", "info", "warn", "error", "fatal"])
     .default("info"),
 
-  // Paystack — required
-  PAYSTACK_SECRET_KEY: z
-    .string()
-    .min(1, "PAYSTACK_SECRET_KEY is required"),
-  PAYSTACK_WEBHOOK_SECRET: z
-    .string()
-    .min(1, "PAYSTACK_WEBHOOK_SECRET is required"),
+  // Paystack
+  PAYSTACK_SECRET_KEY: z.string().min(1),
+  PAYSTACK_WEBHOOK_SECRET: z.string().min(1),
 
-  // Firebase — optional locally (ADC used in Cloud Functions)
+  JWT_SECRET: z.string().min(1),
+
+  // Local development
   FIREBASE_SERVICE_ACCOUNT_PATH: z.string().optional(),
-});
 
-// ─── Validation ───────────────────────────────────────────────────────────────
+  // Production / Render
+  FIREBASE_PROJECT_ID: z.string().optional(),
+  FIREBASE_CLIENT_EMAIL: z.string().optional(),
+  FIREBASE_PRIVATE_KEY: z.string().optional(),
+});
 
 const parsed = envSchema.safeParse(process.env);
 
 if (!parsed.success) {
-  // Pretty-print validation errors so the operator knows exactly what to fix.
-  console.error("\n❌  Invalid environment variables:\n");
-  const errors = parsed.error.flatten().fieldErrors;
-  Object.entries(errors).forEach(([field, messages]) => {
-    console.error(`  ${field}: ${(messages ?? []).join(", ")}`);
-  });
-  console.error(
-    "\nUpdate your .env file and restart the server. See .env.example for reference.\n"
-  );
+  console.error(parsed.error.flatten().fieldErrors);
   process.exit(1);
 }
-
-// ─── Exported Config ──────────────────────────────────────────────────────────
 
 const raw = parsed.data;
 
@@ -72,6 +51,8 @@ export const config = {
   appBaseUrl: raw.APP_BASE_URL,
   logLevel: raw.LOG_LEVEL,
 
+  jwtSecret: raw.JWT_SECRET,
+
   paystack: {
     secretKey: raw.PAYSTACK_SECRET_KEY,
     webhookSecret: raw.PAYSTACK_WEBHOOK_SECRET,
@@ -79,6 +60,10 @@ export const config = {
 
   firebase: {
     serviceAccountPath: raw.FIREBASE_SERVICE_ACCOUNT_PATH,
+
+    projectId: raw.FIREBASE_PROJECT_ID,
+    clientEmail: raw.FIREBASE_CLIENT_EMAIL,
+    privateKey: raw.FIREBASE_PRIVATE_KEY,
   },
 } as const;
 
