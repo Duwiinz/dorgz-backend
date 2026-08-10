@@ -257,10 +257,7 @@ class PaystackService {
     signature: string
   ): boolean {
     const hash = crypto
-      .createHmac(
-        "sha512",
-        config.paystack.webhookSecret
-      )
+      .createHmac("sha512", config.paystack.secretKey)
       .update(rawBody)
       .digest("hex");
 
@@ -358,4 +355,3 @@ export const paystackService =
   new PaystackService(
     config.paystack.secretKey
   );
-  

@@ -11,18 +11,24 @@ dotenv.config({ path: path.resolve(__dirname, "../../.env") });
 const envSchema = z.object({
   // Server
   PORT: z.coerce.number().int().positive().default(3000),
+
   NODE_ENV: z
     .enum(["development", "production", "test"])
     .default("development"),
-  APP_BASE_URL: z.string().url().default("http://localhost:3000"),
+
+  APP_BASE_URL: z
+    .string()
+    .url()
+    .default("http://localhost:3000"),
+
   LOG_LEVEL: z
     .enum(["trace", "debug", "info", "warn", "error", "fatal"])
     .default("info"),
 
   // Paystack
   PAYSTACK_SECRET_KEY: z.string().min(1),
-  PAYSTACK_WEBHOOK_SECRET: z.string().min(1),
 
+  // JWT
   JWT_SECRET: z.string().min(1),
 
   // Local development
@@ -43,33 +49,34 @@ if (!parsed.success) {
 
 const raw = parsed.data;
 
-console.log("[paystack] Secret key check:", {
-  exists: Boolean(raw.PAYSTACK_SECRET_KEY),
-  startsWithTest: raw.PAYSTACK_SECRET_KEY.startsWith("sk_test_"),
-  length: raw.PAYSTACK_SECRET_KEY.length,
-});
-
 export const config = {
   port: raw.PORT,
+
   nodeEnv: raw.NODE_ENV,
+
   isProduction: raw.NODE_ENV === "production",
+
   isDevelopment: raw.NODE_ENV === "development",
+
   isTest: raw.NODE_ENV === "test",
+
   appBaseUrl: raw.APP_BASE_URL,
+
   logLevel: raw.LOG_LEVEL,
 
   jwtSecret: raw.JWT_SECRET,
 
   paystack: {
     secretKey: raw.PAYSTACK_SECRET_KEY,
-    webhookSecret: raw.PAYSTACK_WEBHOOK_SECRET,
   },
 
   firebase: {
     serviceAccountPath: raw.FIREBASE_SERVICE_ACCOUNT_PATH,
 
     projectId: raw.FIREBASE_PROJECT_ID,
+
     clientEmail: raw.FIREBASE_CLIENT_EMAIL,
+
     privateKey: raw.FIREBASE_PRIVATE_KEY,
   },
 } as const;
