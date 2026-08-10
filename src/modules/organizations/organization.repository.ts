@@ -36,6 +36,13 @@ export class OrganizationRepository extends BaseRepository<Organization> {
       return null;
     }
 
-    return snapshot.docs[0].data() as Organization;
+    const data = snapshot.docs[0].data();
+
+    return {
+      id: snapshot.docs[0].id,
+      organizationCode: data.organizationCode,
+      name: data.organizationName,
+      status: data.status,
+    };
   }
 }
