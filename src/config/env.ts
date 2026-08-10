@@ -43,6 +43,12 @@ if (!parsed.success) {
 
 const raw = parsed.data;
 
+console.log("[paystack] Secret key check:", {
+  exists: Boolean(raw.PAYSTACK_SECRET_KEY),
+  startsWithTest: raw.PAYSTACK_SECRET_KEY.startsWith("sk_test_"),
+  length: raw.PAYSTACK_SECRET_KEY.length,
+});
+
 export const config = {
   port: raw.PORT,
   nodeEnv: raw.NODE_ENV,
