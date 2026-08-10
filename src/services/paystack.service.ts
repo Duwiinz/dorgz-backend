@@ -4,24 +4,29 @@
  * The ONLY layer in the codebase that communicates with the Paystack REST API.
  *
  * Responsibilities:
- *   - initializeTransaction()       — create a Paystack checkout session
- *   - verifyTransaction()           — verify a completed transaction
- *   - validateWebhookSignature()    — verify HMAC-SHA512 signature on webhook events
+ * - initializeTransaction()       — create a Paystack checkout session
+ * - verifyTransaction()           — verify a completed transaction
+ * - validateWebhookSignature()    — verify HMAC-SHA512 signature on webhook events
  *
  * Design principles:
- *   - No Express imports — this service is purely a TypeScript module.
- *   - All Axios errors are caught, enriched, and re-thrown as AppError.
- *   - HMAC verification uses timing-safe comparison (crypto.timingSafeEqual)
- *     to prevent timing attacks.
- *   - The service class is instantiated once and exported as a singleton.
+ * - No Express imports — this service is purely a TypeScript module.
+ * - All Axios errors are caught, enriched, and re-thrown as AppError.
+ * - HMAC verification uses timing-safe comparison (crypto.timingSafeEqual)
+ *   to prevent timing attacks.
+ * - The service class is instantiated once and exported as a singleton.
  */
 
 import axiosRetry from "axios-retry";
-import axios, { AxiosInstance, AxiosError } from "axios";
+import axios, {
+  AxiosInstance,
+  AxiosError,
+} from "axios";
 import crypto from "crypto";
+
 import { config } from "../config/env";
 import { logger } from "../utils/logger";
 import { AppError } from "../shared/errors/app-error";
+
 import {
   PaystackInitializeData,
   PaystackInitializeResponse,
@@ -33,7 +38,7 @@ import {
 
 interface InitializeTransactionParams {
   email: string;
-  amount: number;   // in kobo
+  amount: number; // in kobo
   reference: string;
   metadata?: Record<string, unknown>;
   callback_url?: string;
@@ -43,6 +48,7 @@ interface InitializeTransactionParams {
 
 class PaystackService {
   private readonly client: AxiosInstance;
+
   private readonly baseUrl = "https://api.paystack.co";
 
   constructor(secretKey: string) {
@@ -72,7 +78,9 @@ class PaystackService {
     // Log outgoing requests in development.
     this.client.interceptors.request.use((config) => {
       config.headers = config.headers ?? {};
-      config.headers["x-start-time"] = Date.now().toString();
+
+      config.headers["x-start-time"] =
+        Date.now().toString();
 
       logger.debug(
         {
@@ -87,12 +95,16 @@ class PaystackService {
 
     this.client.interceptors.response.use(
       (response) => {
-        const started = Number(response.config.headers["x-start-time"]);
+        const started = Number(
+          response.config.headers["x-start-time"]
+        );
+
         const duration = Date.now() - started;
 
         logger.info(
           {
-            method: response.config.method?.toUpperCase(),
+            method:
+              response.config.method?.toUpperCase(),
             url: response.config.url,
             status: response.status,
             durationMs: duration,
@@ -106,7 +118,7 @@ class PaystackService {
     );
   }
 
-  // ─── Initialize Transaction ─────────────────────────────────────────────────
+  // ─── Initialize Transaction ────────────────────────────────────────────────
 
   /**
    * Creates a Paystack checkout session for the given transaction details.
@@ -117,20 +129,25 @@ class PaystackService {
   ): Promise<PaystackInitializeData> {
     try {
       logger.info(
-        { reference: params.reference, amount: params.amount, email: params.email },
+        {
+          reference: params.reference,
+          amount: params.amount,
+          email: params.email,
+        },
         "[paystack] Initialising transaction"
       );
 
-      const response = await this.client.post<PaystackInitializeResponse>(
-        "/transaction/initialize",
-        {
-          email: params.email,
-          amount: params.amount,
-          reference: params.reference,
-          metadata: params.metadata ?? {},
-          callback_url: params.callback_url,
-        }
-      );
+      const response =
+        await this.client.post<PaystackInitializeResponse>(
+          "/transaction/initialize",
+          {
+            email: params.email,
+            amount: params.amount,
+            reference: params.reference,
+            metadata: params.metadata ?? {},
+            callback_url: params.callback_url,
+          }
+        );
 
       if (!response.data.status) {
         throw new AppError(
@@ -141,30 +158,48 @@ class PaystackService {
       }
 
       logger.info(
-        { reference: params.reference },
+        {
+          reference: params.reference,
+        },
         "[paystack] Transaction initialised successfully"
       );
 
       return response.data.data;
     } catch (err) {
-      if (err instanceof AppError) throw err;
-      throw this.handleAxiosError(err as AxiosError, "initializeTransaction");
+      if (err instanceof AppError) {
+        throw err;
+      }
+
+      throw this.handleAxiosError(
+        err as AxiosError,
+        "initializeTransaction"
+      );
     }
   }
 
-  // ─── Verify Transaction ─────────────────────────────────────────────────────
+  // ─── Verify Transaction ────────────────────────────────────────────────────
 
   /**
    * Verifies the status of a transaction using its reference.
-   * Always call this to confirm a webhook event — never trust the webhook body alone.
+   *
+   * Always call this to confirm a webhook event —
+   * never trust the webhook body alone.
    */
-  async verifyTransaction(reference: string): Promise<PaystackVerifyData> {
+  async verifyTransaction(
+    reference: string
+  ): Promise<PaystackVerifyData> {
     try {
-      logger.info({ reference }, "[paystack] Verifying transaction");
-
-      const response = await this.client.get<PaystackVerifyResponse>(
-        `/transaction/verify/${encodeURIComponent(reference)}`
+      logger.info(
+        { reference },
+        "[paystack] Verifying transaction"
       );
+
+      const response =
+        await this.client.get<PaystackVerifyResponse>(
+          `/transaction/verify/${encodeURIComponent(
+            reference
+          )}`
+        );
 
       if (!response.data.status) {
         throw new AppError(
@@ -174,59 +209,122 @@ class PaystackService {
         );
       }
 
-      const { status, reference: ref } = response.data.data;
+      const {
+        status,
+        reference: ref,
+      } = response.data.data;
+
       logger.info(
-        { reference: ref, status },
+        {
+          reference: ref,
+          status,
+        },
         "[paystack] Transaction verification complete"
       );
 
       return response.data.data;
     } catch (err) {
-      if (err instanceof AppError) throw err;
-      throw this.handleAxiosError(err as AxiosError, "verifyTransaction");
+      if (err instanceof AppError) {
+        throw err;
+      }
+
+      throw this.handleAxiosError(
+        err as AxiosError,
+        "verifyTransaction"
+      );
     }
   }
 
-  // ─── Validate Webhook Signature ─────────────────────────────────────────────
+  // ─── Validate Webhook Signature ────────────────────────────────────────────
 
   /**
    * Verifies the HMAC-SHA512 signature on an incoming Paystack webhook request.
    *
-   * Uses `crypto.timingSafeEqual` to prevent timing-based attacks.
+   * Uses crypto.timingSafeEqual to prevent timing-based attacks.
    *
-   * @param rawBody   — The raw request body Buffer (must be captured before JSON parsing).
-   * @param signature — The value of the `x-paystack-signature` header.
-   * @returns true if valid, false if invalid.
+   * @param rawBody
+   * The raw request body Buffer
+   * (must be captured before JSON parsing).
+   *
+   * @param signature
+   * The value of the x-paystack-signature header.
+   *
+   * @returns
+   * true if valid, false if invalid.
    */
-  validateWebhookSignature(rawBody: Buffer, signature: string): boolean {
+  validateWebhookSignature(
+    rawBody: Buffer,
+    signature: string
+  ): boolean {
     const hash = crypto
-      .createHmac("sha512", config.paystack.webhookSecret)
+      .createHmac(
+        "sha512",
+        config.paystack.webhookSecret
+      )
       .update(rawBody)
       .digest("hex");
 
-    const hashBuffer = Buffer.from(hash, "hex");
-    const signatureBuffer = Buffer.from(signature, "hex");
+    const hashBuffer = Buffer.from(
+      hash,
+      "hex"
+    );
+
+    const signatureBuffer = Buffer.from(
+      signature,
+      "hex"
+    );
 
     // Length must match before calling timingSafeEqual.
-    if (hashBuffer.length !== signatureBuffer.length) {
-      logger.warn("[paystack] Webhook signature length mismatch");
+    if (
+      hashBuffer.length !==
+      signatureBuffer.length
+    ) {
+      logger.warn(
+        "[paystack] Webhook signature length mismatch"
+      );
+
       return false;
     }
 
-    return crypto.timingSafeEqual(hashBuffer, signatureBuffer);
+    return crypto.timingSafeEqual(
+      hashBuffer,
+      signatureBuffer
+    );
   }
 
-  // ─── Error Handling ──────────────────────────────────────────────────────────
+  // ─── Error Handling ────────────────────────────────────────────────────────
 
-  private handleAxiosError(err: AxiosError, context: string): AppError {
-    const status = err.response?.status ?? 500;
+  private handleAxiosError(
+    err: AxiosError,
+    context: string
+  ): AppError {
+    const status =
+      err.response?.status ?? 500;
+
+    const responseData = err.response?.data as
+      | {
+          message?: string;
+          status?: boolean;
+        }
+      | undefined;
+
     const message =
-      (err.response?.data as { message?: string })?.message ??
+      responseData?.message ??
       err.message ??
       "Unknown Paystack API error";
 
+    // IMPORTANT:
+    // We deliberately do NOT log the Authorization header
+    // or the Paystack secret key.
     logger.error(
-      { context, status, message, code: err.code },
+      {
+        context,
+        status,
+        message,
+        paystackStatus:
+          responseData?.status,
+        code: err.code,
+      },
       "[paystack] API error"
     );
 
@@ -256,6 +354,8 @@ class PaystackService {
 
 // ─── Singleton Export ─────────────────────────────────────────────────────────
 
-export const paystackService = new PaystackService(
-  config.paystack.secretKey
-);
+export const paystackService =
+  new PaystackService(
+    config.paystack.secretKey
+  );
+  
