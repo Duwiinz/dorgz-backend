@@ -14,6 +14,8 @@ import path from "path";
 import { config } from "./env";
 import { logger } from "../utils/logger";
 
+const DEFAULT_TEST_PROJECT_ID = "d-orgz";
+
 if (admin.apps.length === 0) {
   const {
     serviceAccountPath,
@@ -21,9 +23,19 @@ if (admin.apps.length === 0) {
     clientEmail,
     privateKey,
   } = config.firebase;
+  const isEmulator = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
+
+  // Automated tests and emulator-only local runs must not require credentials.
+  if (config.isTest || isEmulator) {
+    admin.initializeApp({
+      projectId: projectId ?? DEFAULT_TEST_PROJECT_ID,
+    });
+
+    logger.info("[firebase] Initialised using Firebase emulator configuration.");
+  }
 
   // Production (Render, Railway, etc.)
-  if (projectId && clientEmail && privateKey) {
+  else if (projectId && clientEmail && privateKey) {
     admin.initializeApp({
       credential: admin.credential.cert({
         projectId,

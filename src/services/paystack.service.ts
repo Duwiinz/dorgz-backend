@@ -21,7 +21,7 @@ import axios, { AxiosInstance, AxiosError } from "axios";
 import crypto from "crypto";
 import { config } from "../config/env";
 import { logger } from "../utils/logger";
-import { AppError } from "../middleware/error.middleware";
+import { AppError } from "../shared/errors/app-error";
 import {
   PaystackInitializeData,
   PaystackInitializeResponse,

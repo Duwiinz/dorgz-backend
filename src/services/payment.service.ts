@@ -1,30 +1,53 @@
 /**
  * src/services/payment.service.ts
  *
- * Responsible for:
- *   - createPendingPayment()      — persist a payment record BEFORE calling Paystack
- *   - findPaymentByReference()    — idempotency lookup
- *   - updatePaymentStatus()       — mark as success/failed
- *   - isDuplicatePayment()        — guard against re-processing the same reference
- *
- * Design: No Express imports. Accepts a `db` parameter so it can be called
- * from a Cloud Function with zero changes.
+ * Payment orchestration and persistence.
  */
 
-import { Firestore, FieldValue } from "@google-cloud/firestore";
-import { logger } from "../utils/logger";
-import { AppError } from "../middleware/error.middleware";
+import * as admin from "firebase-admin";
+import { v4 as uuidv4 } from "uuid";
+
+import { AppError } from "../shared/errors/app-error";
 import { Collections } from "../models/collections";
+import { OrganizationService } from "./organization.service";
+import { paystackService } from "./paystack.service";
+import { logger } from "../utils/logger";
 import {
   BillingCycle,
   Payment,
+  PaymentProvider,
   PaymentStatus,
-  SubscriptionPlan,
+  PaystackInitializeData,
   PaystackVerifyData,
+  PLAN_PRICING,
+  SubscriptionPlan,
 } from "../types";
 
-// ─── Payload Types ────────────────────────────────────────────────────────────
+const CHECKOUT_EXPIRY_MS = 24 * 60 * 60 * 1000;
+const PAYSTACK_PAYMENT_PROVIDER: PaymentProvider = "paystack";
 
+/**
+ * Input required to initialize a Paystack payment for an existing organization.
+ */
+export interface InitializePaymentInput {
+  email: string;
+  organizationId: string;
+  planId: SubscriptionPlan;
+  billingCycle: BillingCycle;
+}
+/**
+ * Response returned to clients after Paystack successfully initializes payment.
+ */
+export interface InitializePaymentResult {
+  paymentId: string;
+  reference: string;
+  authorization_url: string;
+  access_code: string;
+}
+
+/**
+ * Input required to create a local pending payment audit record.
+ */
 export interface CreatePendingPaymentInput {
   organizationId: string;
   organizationName: string;
@@ -35,33 +58,195 @@ export interface CreatePendingPaymentInput {
   reference: string;
 }
 
+/**
+ * Input required to update a payment status in Firestore.
+ */
 export interface UpdatePaymentStatusInput {
   paymentId: string;
   status: PaymentStatus;
   paystackResponse?: PaystackVerifyData;
 }
 
-// ─── Service ──────────────────────────────────────────────────────────────────
+interface PaystackInitializer {
+  initializeTransaction(params: {
+    email: string;
+    amount: number;
+    reference: string;
+    metadata?: Record<string, unknown>;
+    callback_url?: string;
+  }): Promise<PaystackInitializeData>;
+}
 
+/**
+ * Coordinates payment initialization and owns payment document persistence.
+ */
 export class PaymentService {
-  constructor(private readonly db: Firestore) { }
+  constructor(
+    private readonly db: admin.firestore.Firestore,
+    private readonly organizationService = new OrganizationService(db),
+    private readonly paystack: PaystackInitializer = paystackService
+  ) {}
 
   /**
-   * Persist a PENDING payment record to Firestore BEFORE calling Paystack.
-   * This ensures an audit trail even if the Paystack API call fails.
+   * Initializes a subscription payment for an existing eligible organization.
+   */
+  async initializePayment(
+    input: InitializePaymentInput
+  ): Promise<InitializePaymentResult> {
+    const organization =
+      await this.organizationService.ensureEligibleForSubscription(
+        input.organizationId
+      );
+
+    const amount = PLAN_PRICING[input.planId][input.billingCycle];
+    let pendingPayment = await this.findPendingPayment(input);
+    const reusingPendingPayment = pendingPayment !== null;
+
+    if (pendingPayment) {
+      const {
+        id: paymentId,
+        reference,
+        authorization_url,
+        access_code,
+      } = pendingPayment;
+
+      logger.info(
+        {
+          paymentId,
+          reference,
+          organizationId: input.organizationId,
+          planId: input.planId,
+          billingCycle: input.billingCycle,
+        },
+        "[payment] Existing pending payment found"
+      );
+
+      if (authorization_url && access_code) {
+        if (this.isCheckoutExpired(pendingPayment)) {
+          logger.info(
+            {
+              paymentId,
+              reference,
+            },
+            "[payment] Existing checkout expired - generating a fresh Paystack checkout"
+          );
+        } else {
+          logger.info(
+            {
+              paymentId,
+              reference,
+            },
+            "[payment] Reusing existing Paystack checkout"
+          );
+
+          return {
+            paymentId,
+            reference,
+            authorization_url,
+            access_code,
+          };
+        }
+      }
+    }
+
+    const reference = pendingPayment?.reference ?? this.generateReference();
+
+    logger.info(
+      {
+        reference,
+        organizationId: input.organizationId,
+        planId: input.planId,
+        billingCycle: input.billingCycle,
+        amount,
+      },
+      "[payment] Initialising payment"
+    );
+
+    if (!pendingPayment) {
+      pendingPayment = await this.createPendingPayment({
+        organizationId: input.organizationId,
+        organizationName: organization.organizationName,
+        email: input.email,
+        amount,
+        planId: input.planId,
+        billingCycle: input.billingCycle,
+        reference,
+      });
+    }
+
+    try {
+      const paystackData = await this.paystack.initializeTransaction({
+        email: input.email,
+        amount,
+        reference,
+        metadata: this.buildPaystackMetadata({
+          organizationId: input.organizationId,
+          organizationName: pendingPayment.organizationName,
+          planId: input.planId,
+          billingCycle: input.billingCycle,
+          paymentId: pendingPayment.id,
+        }),
+      });
+
+      await this.saveCheckoutDetails(
+        pendingPayment.id,
+        paystackData
+      );
+
+      if (reusingPendingPayment) {
+        logger.info(
+          {
+            paymentId: pendingPayment.id,
+            reference,
+          },
+          "[payment] Regenerated checkout using existing payment reference"
+        );
+      }
+
+      logger.info(
+        {
+          paymentId: pendingPayment.id,
+          organizationId: input.organizationId,
+          reference,
+        },
+        "[payment] Payment initialised"
+      );
+
+      return {
+        paymentId: pendingPayment.id,
+        reference: paystackData.reference,
+        authorization_url: paystackData.authorization_url,
+        access_code: paystackData.access_code,
+      };
+    } catch (err) {
+      await this.updatePaymentStatus({
+        paymentId: pendingPayment.id,
+        status: PaymentStatus.FAILED,
+      }).catch((updateErr: unknown) => {
+        logger.error(
+          {
+            err: updateErr,
+            paymentId: pendingPayment.id,
+          },
+          "[payment] Failed to update payment status"
+        );
+      });
+
+      throw err;
+    }
+  }
+
+  /**
+   * Persists a pending payment record before external Paystack initialization.
    */
   async createPendingPayment(
     input: CreatePendingPaymentInput
   ): Promise<Payment> {
     const ref = this.db.collection(Collections.PAYMENTS).doc();
-    const id = ref.id;
-    const now = FieldValue.serverTimestamp();
+    const now = admin.firestore.FieldValue.serverTimestamp();
 
-    const payment: Omit<Payment, "createdAt" | "updatedAt"> & {
-      createdAt: FieldValue;
-      updatedAt: FieldValue;
-    } = {
-      id,
+    const payment = {
+      id: ref.id,
       organizationId: input.organizationId,
       organizationName: input.organizationName,
       reference: input.reference,
@@ -72,6 +257,7 @@ export class PaymentService {
       billingCycle: input.billingCycle,
       status: PaymentStatus.PENDING,
       paystackResponse: null,
+      paymentProvider: PAYSTACK_PAYMENT_PROVIDER,
       createdAt: now,
       updatedAt: now,
     };
@@ -79,19 +265,88 @@ export class PaymentService {
     await ref.set(payment);
 
     logger.info(
-      { paymentId: id, reference: input.reference, organizationId: input.organizationId },
+      {
+        paymentId: ref.id,
+        reference: input.reference,
+        organizationId: input.organizationId,
+      },
       "[payment] Pending payment record created"
     );
 
-    // Return the document — timestamps will be server-side, cast is acceptable here.
-    return { ...payment } as unknown as Payment;
+    return {
+      id: ref.id,
+      organizationId: input.organizationId,
+      organizationName: input.organizationName,
+      reference: input.reference,
+      amount: input.amount,
+      currency: "NGN",
+      email: input.email,
+      planId: input.planId,
+      billingCycle: input.billingCycle,
+      status: PaymentStatus.PENDING,
+      paystackResponse: null,
+      paymentProvider: PAYSTACK_PAYMENT_PROVIDER,
+      createdAt: admin.firestore.Timestamp.now(),
+      updatedAt: admin.firestore.Timestamp.now(),
+    };
   }
 
+  private async findPendingPayment(
+    input: InitializePaymentInput
+  ): Promise<Payment | null> {
+    const snapshot = await this.db
+      .collection(Collections.PAYMENTS)
+      .where("organizationId", "==", input.organizationId)
+      .where("status", "==", PaymentStatus.PENDING)
+      .where("planId", "==", input.planId)
+      .where("billingCycle", "==", input.billingCycle)
+      .where("email", "==", input.email)
+      .limit(1)
+      .get();
+
+    if (snapshot.empty) {
+      return null;
+    }
+
+    const doc = snapshot.docs[0];
+
+    return { id: doc.id, ...doc.data() } as Payment;
+  }
+
+  private async saveCheckoutDetails(
+    paymentId: string,
+    paystackData: PaystackInitializeData
+  ): Promise<void> {
+    await this.db
+      .collection(Collections.PAYMENTS)
+      .doc(paymentId)
+      .update({
+        authorization_url: paystackData.authorization_url,
+        access_code: paystackData.access_code,
+        updatedAt:
+          admin.firestore.FieldValue.serverTimestamp(),
+      });
+  }
+
+  private isCheckoutExpired(payment: Payment): boolean {
+    if (
+        !(payment.createdAt instanceof admin.firestore.Timestamp)
+    ) {
+        return true;
+    }
+
+    return (
+        Date.now() - payment.createdAt.toMillis() >
+        CHECKOUT_EXPIRY_MS
+    );
+}
+
   /**
-   * Look up a payment by Paystack reference.
-   * Returns null if not found (caller decides how to handle).
+   * Finds a payment by its Paystack reference.
    */
-  async findPaymentByReference(reference: string): Promise<Payment | null> {
+  async findPaymentByReference(
+    reference: string
+  ): Promise<Payment | null> {
     const snapshot = await this.db
       .collection(Collections.PAYMENTS)
       .where("reference", "==", reference)
@@ -107,14 +362,12 @@ export class PaymentService {
     }
 
     const doc = snapshot.docs[0];
-    if (!doc) return null;
 
     return { id: doc.id, ...doc.data() } as Payment;
   }
 
   /**
-   * Returns true if a payment with this reference already has SUCCESS status.
-   * Used by the webhook handler to implement idempotency.
+   * Checks whether a reference already belongs to a successful payment.
    */
   async isDuplicatePayment(reference: string): Promise<boolean> {
     const payment = await this.findPaymentByReference(reference);
@@ -122,15 +375,23 @@ export class PaymentService {
   }
 
   /**
-   * Update a payment's status and optionally attach the full Paystack response.
-   * Called from the webhook handler — does NOT use a transaction (the webhook
-   * handler uses a Firestore transaction that wraps this update itself).
+   * Updates a payment status and optionally stores the Paystack verification.
    */
-  async updatePaymentStatus(input: UpdatePaymentStatusInput): Promise<void> {
-    const ref = this.db.collection(Collections.PAYMENTS).doc(input.paymentId);
+  async updatePaymentStatus(
+    input: UpdatePaymentStatusInput
+  ): Promise<void> {
+    const ref = this.db
+      .collection(Collections.PAYMENTS)
+      .doc(input.paymentId);
 
-    const doc = await ref.get();
-    if (!doc.exists) {
+    try {
+      await ref.update({
+        status: input.status,
+        paystackResponse: input.paystackResponse ?? null,
+        updatedAt:
+          admin.firestore.FieldValue.serverTimestamp(),
+      });
+    } catch (error) {
       throw new AppError(
         `Payment ${input.paymentId} not found`,
         404,
@@ -138,15 +399,49 @@ export class PaymentService {
       );
     }
 
-    await ref.update({
-      status: input.status,
-      paystackResponse: input.paystackResponse ?? null,
-      updatedAt: FieldValue.serverTimestamp(),
-    });
-
     logger.info(
-      { paymentId: input.paymentId, status: input.status },
+      {
+        paymentId: input.paymentId,
+        status: input.status,
+      },
       "[payment] Payment status updated"
     );
+  }
+
+  private generateReference(): string {
+    return `DORGZ-PAY-${uuidv4()}`;
+  }
+
+  private buildPaystackMetadata(input: {
+    organizationId: string;
+    organizationName: string;
+    planId: SubscriptionPlan;
+    billingCycle: BillingCycle;
+    paymentId: string;
+  }): Record<string, unknown> {
+    return {
+      organizationId: input.organizationId,
+      organizationName: input.organizationName,
+      planId: input.planId,
+      billingCycle: input.billingCycle,
+      paymentId: input.paymentId,
+      custom_fields: [
+        {
+          display_name: "Organization",
+          variable_name: "organization_name",
+          value: input.organizationName,
+        },
+        {
+          display_name: "Plan",
+          variable_name: "plan",
+          value: input.planId,
+        },
+        {
+          display_name: "Billing Cycle",
+          variable_name: "billing_cycle",
+          value: input.billingCycle,
+        },
+      ],
+    };
   }
 }

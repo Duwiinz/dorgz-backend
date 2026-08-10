@@ -48,6 +48,7 @@ export const config = {
   nodeEnv: raw.NODE_ENV,
   isProduction: raw.NODE_ENV === "production",
   isDevelopment: raw.NODE_ENV === "development",
+  isTest: raw.NODE_ENV === "test",
   appBaseUrl: raw.APP_BASE_URL,
   logLevel: raw.LOG_LEVEL,
 

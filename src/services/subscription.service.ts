@@ -1,18 +1,24 @@
 /**
  * src/services/subscription.service.ts
  *
- * Responsible for:
- *   - buildSubscriptionData()  — constructs the subscription document (used inside transactions)
- *   - getExpiryDate()          — calculates expiry based on plan duration
+ * Subscription Domain Service.
  *
- * IMPORTANT: createSubscription writes are performed inside the Firestore
- * transaction in the webhook handler (webhook.controller.ts), not here.
- * This service exposes helpers that the controller uses within the transaction.
- * This keeps the transaction boundary in one place.
+ * Responsibilities
+ * ----------------
+ * ✓ Create subscription payloads
+ * ✓ Calculate subscription expiry
+ * ✓ Calculate grace period
+ * ✓ Build activation dates used by OrganizationService
+ *
+ * NOTE:
+ * Firestore writes are NOT performed here.
+ * The webhook transaction owns all writes.
  */
 
 import * as admin from "firebase-admin";
+
 import { Collections } from "../models/collections";
+
 import {
   BillingCycle,
   Subscription,
@@ -22,17 +28,25 @@ import {
 } from "../types";
 
 export interface SubscriptionData
-  extends Omit<Subscription, "startDate" | "expiryDate" | "createdAt" | "updatedAt"> {
+  extends Omit<
+    Subscription,
+    "startDate" | "expiryDate" | "createdAt" | "updatedAt"
+  > {
   startDate: admin.firestore.Timestamp;
   expiryDate: admin.firestore.Timestamp;
   createdAt: admin.firestore.Timestamp;
   updatedAt: admin.firestore.Timestamp;
 }
 
-export class SubscriptionService {
+export interface SubscriptionDates {
+  subscriptionStartedAt: admin.firestore.Timestamp;
+  subscriptionExpiresAt: admin.firestore.Timestamp;
+  gracePeriodEndsAt: admin.firestore.Timestamp;
+}
 
+export class SubscriptionService {
   /**
-   * Returns the Firestore document reference for a new subscription.
+   * Creates a Firestore reference for a new subscription.
    */
   newSubscriptionRef(
     db: admin.firestore.Firestore
@@ -41,12 +55,9 @@ export class SubscriptionService {
   }
 
   /**
-   * Builds the subscription document payload to be written inside a transaction.
+   * Builds a subscription document.
    *
-   * @param organizationId  — the org this subscription belongs to
-   * @param plan            — chosen plan (basic / professional / enterprise)
-   * @param paymentReference — the Paystack reference linking payment → subscription
-   * @param subscriptionId  — pre-generated document ID
+   * No Firestore writes happen here.
    */
   buildSubscriptionData(
     organizationId: string,
@@ -55,40 +66,63 @@ export class SubscriptionService {
     paymentReference: string,
     subscriptionId: string
   ): SubscriptionData {
-    const now = admin.firestore.Timestamp.now();
-
-    const expiryDate = this.calculateExpiryDate(
-      billingCycle,
-      now.toDate()
+    const dates = this.calculateSubscriptionDates(
+      billingCycle
     );
 
     return {
       id: subscriptionId,
+
       organizationId,
+
       plan,
+
       billingCycle,
+
       status: SubscriptionStatus.ACTIVE,
-      startDate: now,
-      expiryDate,
+
+      startDate: dates.subscriptionStartedAt,
+
+      expiryDate: dates.subscriptionExpiresAt,
+
       paymentReference,
-      createdAt: now,
-      updatedAt: now,
+
+      createdAt: admin.firestore.Timestamp.now(),
+
+      updatedAt: admin.firestore.Timestamp.now(),
     };
   }
 
   /**
- * Calculates the subscription expiry date based on the plan duration.
- */
-  private calculateExpiryDate(
-  billingCycle: BillingCycle,
-  startDate: Date
-): admin.firestore.Timestamp {
-    const durationDays = PLAN_DURATION_DAYS[billingCycle];
+   * Calculates every important subscription date.
+   *
+   * Single source of truth.
+   */
+  calculateSubscriptionDates(
+    billingCycle: BillingCycle
+  ): SubscriptionDates {
+    const start = new Date();
 
-    const expiry = new Date(startDate);
+    const expiry = new Date(start);
 
-    expiry.setDate(expiry.getDate() + durationDays);
+    expiry.setDate(
+      expiry.getDate() +
+        PLAN_DURATION_DAYS[billingCycle]
+    );
 
-    return admin.firestore.Timestamp.fromDate(expiry);
+    const grace = new Date(expiry);
+
+    grace.setDate(grace.getDate() + 7);
+
+    return {
+      subscriptionStartedAt:
+        admin.firestore.Timestamp.fromDate(start),
+
+      subscriptionExpiresAt:
+        admin.firestore.Timestamp.fromDate(expiry),
+
+      gracePeriodEndsAt:
+        admin.firestore.Timestamp.fromDate(grace),
+    };
   }
 }

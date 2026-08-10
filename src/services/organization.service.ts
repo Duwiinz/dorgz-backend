@@ -1,77 +1,41 @@
 /**
  * src/services/organization.service.ts
  *
- * Responsible for:
- *   - createPendingOrganization()  — creates an org in PENDING state during payment init
- *   - buildActivationUpdate()      — builds the update payload used inside the webhook transaction
+ * Organization domain service.
  *
- * Like SubscriptionService, the activation write is performed inside the
- * Firestore transaction in the webhook handler so all writes are atomic.
+ * Responsibilities:
+ *   - Retrieve organizations.
+ *   - Validate subscription eligibility.
+ *   - Build organization activation payload.
+ *   - Update organization owner.
+ *
+ * NOTE:
+ * Organization creation is handled exclusively by
+ * organization_registration.service.ts.
  */
 
 import * as admin from "firebase-admin";
+
 import { logger } from "../utils/logger";
-import { AppError } from "../middleware/error.middleware";
+import { AppError } from "../shared/errors/app-error";
 import { Collections } from "../models/collections";
-import { Organization, OrganizationStatus } from "../types";
-
-// ─── Input Types ──────────────────────────────────────────────────────────────
-
-export interface CreatePendingOrganizationInput {
-  organizationId: string;
-  organizationName: string;
-  ownerEmail: string;
-  ownerId?: string;
-}
-
-// ─── Service ──────────────────────────────────────────────────────────────────
+import {
+  Organization,
+  OrganizationStatus,
+  SubscriptionStatus,
+} from "../types";
 
 export class OrganizationService {
   constructor(
     private readonly db: admin.firestore.Firestore
-  ) { }
+  ) {}
 
   /**
-   * Creates an organization document in PENDING state.
-   *
-   * Called during POST /payments/initialize so there is a record of the org
-   * before the payment completes. Uses `set(..., { merge: true })` so
-   * calling this multiple times with the same ID is safe (idempotent).
+   * Returns an organization by ID.
    */
-  async createPendingOrganization(
-    input: CreatePendingOrganizationInput
-  ): Promise<void> {
-    const ref = this.db
-      .collection(Collections.ORGANIZATIONS)
-      .doc(input.organizationId);
-
-    const now = admin.firestore.FieldValue.serverTimestamp()
-
-    // merge: true — safe to call again if Flutter retries the init request.
-    await ref.set(
-      {
-        id: input.organizationId,
-        name: input.organizationName,
-        ownerEmail: input.ownerEmail,
-        ownerId: input.ownerId ?? null,
-        status: OrganizationStatus.PENDING,
-        subscriptionId: null,
-        createdAt: now,
-        updatedAt: now,
-      },
-      { merge: true }
-    );
-
-    logger.info(
-      { organizationId: input.organizationId, name: input.organizationName },
-      "[organization] Pending organization created/confirmed"
-    );
-  }
-
-  /**
-   * Retrieves an organization by ID. Throws AppError if not found.
-   */
-  async findById(organizationId: string): Promise<Organization> {
+  async findById(
+    organizationId: string
+  ): Promise<Organization> {
     const doc = await this.db
       .collection(Collections.ORGANIZATIONS)
       .doc(organizationId)
@@ -79,39 +43,90 @@ export class OrganizationService {
 
     if (!doc.exists) {
       throw new AppError(
-        `Organization ${organizationId} not found`,
+        "Organization not found.",
         404,
         "ORGANIZATION_NOT_FOUND"
       );
     }
 
-    return { id: doc.id, ...doc.data() } as Organization;
+    return doc.data() as Organization;
   }
 
   /**
-   * Builds the update payload used inside the webhook Firestore transaction.
-   * The actual write is done by the controller so all writes are in one transaction.
+   * Ensures the organization is eligible to
+   * start a subscription payment.
    */
-  buildActivationUpdate(subscriptionId: string) {
+  async ensureEligibleForSubscription(
+    organizationId: string
+  ): Promise<Organization> {
+    const organization =
+      await this.findById(organizationId);
+
+    if (
+      organization.status === OrganizationStatus.ACTIVE &&
+      organization.subscriptionStatus ===
+        SubscriptionStatus.ACTIVE
+    ) {
+      throw new AppError(
+        "Organization already has an active subscription.",
+        409,
+        "SUBSCRIPTION_ALREADY_ACTIVE"
+      );
+    }
+
+    return organization;
+  }
+
+  /**
+   * Payload used inside the webhook transaction
+   * after a successful payment.
+   */
+  buildActivationUpdate(params: {
+    subscriptionId: string;
+    subscriptionStartedAt: admin.firestore.Timestamp;
+    subscriptionExpiresAt: admin.firestore.Timestamp;
+    gracePeriodEndsAt: admin.firestore.Timestamp;
+  }) {
     return {
       status: OrganizationStatus.ACTIVE,
-      subscriptionId,
-      updatedAt: admin.firestore.Timestamp.now(),
+
+      subscriptionId: params.subscriptionId,
+
+      subscriptionStatus: SubscriptionStatus.ACTIVE,
+
+      subscriptionStartedAt:
+        params.subscriptionStartedAt,
+
+      subscriptionExpiresAt:
+        params.subscriptionExpiresAt,
+
+      gracePeriodEndsAt:
+        params.gracePeriodEndsAt,
+
+      isActive: true,
+
+      updatedAt:
+        admin.firestore.FieldValue.serverTimestamp(),
     };
   }
 
   /**
-   * Updates the owner of an organization (call after user registration).
+   * Updates the Firebase owner UID after
+   * registration.
    */
-  async updateOwner(organizationId: string, ownerId: string): Promise<void> {
+  async updateOwner(
+    organizationId: string,
+    ownerId: string
+  ): Promise<void> {
     const ref = this.db
       .collection(Collections.ORGANIZATIONS)
       .doc(organizationId);
 
     const doc = await ref.get();
+
     if (!doc.exists) {
       throw new AppError(
-        `Organization ${organizationId} not found`,
+        "Organization not found.",
         404,
         "ORGANIZATION_NOT_FOUND"
       );
@@ -119,11 +134,15 @@ export class OrganizationService {
 
     await ref.update({
       ownerId,
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      updatedAt:
+        admin.firestore.FieldValue.serverTimestamp(),
     });
 
     logger.info(
-      { organizationId, ownerId },
+      {
+        organizationId,
+        ownerId,
+      },
       "[organization] Owner updated"
     );
   }

@@ -11,22 +11,82 @@
 
 import type { Request } from "express";
 import type * as FirebaseFirestore from "@google-cloud/firestore";
-
 // ─────────────────────────────────────────────────────────────────────────────
 // Enums
 // ─────────────────────────────────────────────────────────────────────────────
 
+/**
+ * Organization lifecycle.
+ *
+ * REGISTER
+ *     │
+ *     ▼
+ * PENDING
+ *     │
+ *     │ First subscription payment successful
+ *     ▼
+ * ACTIVE
+ *     │
+ *     │ Subscription expires
+ *     ▼
+ * SUSPENDED (7-day grace period)
+ *     │
+ *     ├── Renew subscription
+ *     │       ▼
+ *     │     ACTIVE
+ *     │
+ *     └── Grace period ends
+ *             ▼
+ *         INACTIVE
+ */
 export enum OrganizationStatus {
+  /**
+   * Organization has been registered successfully
+   * but is awaiting its first subscription payment.
+   */
   PENDING = "pending",
+
+  /**
+   * Organization has an active subscription
+   * and can access all platform features.
+   */
   ACTIVE = "active",
+
+  /**
+   * Subscription has expired.
+   * Organization is currently within the grace period.
+   */
   SUSPENDED = "suspended",
+
+  /**
+   * Grace period has ended.
+   * Organization has been deactivated until renewal.
+   */
   INACTIVE = "inactive",
 }
 
+/**
+ * Subscription lifecycle.
+ */
 export enum SubscriptionStatus {
+  /**
+   * Subscription created but payment not completed.
+   */
   PENDING = "pending",
+
+  /**
+   * Subscription is active.
+   */
   ACTIVE = "active",
+
+  /**
+   * Subscription has expired.
+   */
   EXPIRED = "expired",
+
+  /**
+   * Subscription has been cancelled.
+   */
   CANCELLED = "cancelled",
 }
 
@@ -36,6 +96,8 @@ export enum PaymentStatus {
   FAILED = "failed",
   ABANDONED = "abandoned",
 }
+
+export type PaymentProvider = "paystack";
 
 export enum SubscriptionPlan {
   BASIC = "basic",
@@ -81,11 +143,94 @@ export const PLAN_DURATION_DAYS: Record<BillingCycle, number> = {
 
 export interface Organization {
   id: string;
-  name: string;
-  ownerId: string | null;
+
+  // ─────────────────────────────
+  // Organization Identity
+  // ─────────────────────────────
+  organizationCode: string;
+  organizationName: string;
+  organizationShortName: string;
+  organizationSlug: string;
+  organizationEmail: string;
+
+  category: string;
+  description: string;
+
+  // ─────────────────────────────
+  // Logo
+  // ─────────────────────────────
+  logo: {
+    url: string | null;
+    uploadedAt: FirebaseFirestore.Timestamp | null;
+  };
+
+  // ─────────────────────────────
+  // Location
+  // ─────────────────────────────
+  location: {
+    country: string;
+    state: string;
+    lga: string;
+    city: string;
+    landmark: string;
+    address: string;
+  };
+
+  // ─────────────────────────────
+  // Bank Details
+  // ─────────────────────────────
+  bank: {
+    bankName: string;
+    bankCode: string;
+    accountNumber: string;
+    accountName: string;
+  };
+
+  // ─────────────────────────────
+  // Executive
+  // ─────────────────────────────
+  executive: {
+    name: string;
+    email: string;
+    phoneNumber: string;
+  };
+
+  // ─────────────────────────────
+  // Owner
+  // ─────────────────────────────
+  ownerId: string;
   ownerEmail: string;
-  status: OrganizationStatus;
+
+  // ─────────────────────────────
+  // Subscription
+  // ─────────────────────────────
   subscriptionId: string | null;
+
+  subscriptionStatus: SubscriptionStatus;
+
+  subscriptionStartedAt: FirebaseFirestore.Timestamp | null;
+
+  subscriptionExpiresAt: FirebaseFirestore.Timestamp | null;
+
+  /**
+   * Last day of the grace period.
+   * After this date the organization
+   * automatically becomes INACTIVE.
+   */
+  gracePeriodEndsAt: FirebaseFirestore.Timestamp | null;
+
+  // ─────────────────────────────
+  // Organization Status
+  // ─────────────────────────────
+  status: OrganizationStatus;
+
+  isVerified: boolean;
+
+  isActive: boolean;
+
+  // ─────────────────────────────
+  // Audit
+  // ─────────────────────────────
   createdAt: FirebaseFirestore.Timestamp;
   updatedAt: FirebaseFirestore.Timestamp;
 }
@@ -108,6 +253,7 @@ export interface Payment {
   organizationId: string;
   organizationName: string;
   reference: string;
+  paymentProvider?: PaymentProvider;
   amount: number; // Kobo
   currency: string;
   email: string;
@@ -115,6 +261,8 @@ export interface Payment {
   billingCycle: BillingCycle;
   status: PaymentStatus;
   paystackResponse: Record<string, unknown> | null;
+  authorization_url?: string;
+  access_code?: string;
   createdAt: FirebaseFirestore.Timestamp;
   updatedAt: FirebaseFirestore.Timestamp;
 }
@@ -132,13 +280,13 @@ export interface User {
 // Request Payloads
 // ─────────────────────────────────────────────────────────────────────────────
 
-export interface InitializePaymentPayload {
-  email: string;
-  organizationId: string;
-  organizationName: string;
-  planId: SubscriptionPlan;
-  billingCycle: BillingCycle;
-}
+// export interface InitializePaymentPayload {
+//   email: string;
+//   organizationId: string;
+//   organizationName: string;
+//   planId: SubscriptionPlan;
+//   billingCycle: BillingCycle;
+// }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Paystack Types

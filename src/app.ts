@@ -7,23 +7,14 @@
  * This separation allows the same app to be used by:
  *   - server.ts   → standalone Express server (current)
  *   - functions/  → Firebase Cloud Functions onRequest(createApp()) (future)
- *
- * Middleware registration order:
- *   1. Helmet
- *   2. CORS
- *   3. Compression
- *   4. Pino HTTP Logger
- *   5. Body Parser + Raw Body Capture
- *   6. Routes
- *   7. 404 Handler
- *   8. Global Error Handler
  */
 
-import express, { Application, Request, Response } from "express";
+import express, { Application } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import compression from "compression";
 import pinoHttp from "pino-http";
+import swaggerUi from "swagger-ui-express";
 
 import { config } from "./config/env";
 import { logger } from "./utils/logger";
@@ -33,19 +24,32 @@ import {
 } from "./middleware/error.middleware";
 import { RawBodyRequest } from "./types";
 
+import { swaggerSpec } from "./config/swagger";
+
+import healthRoutes from "./routes/health.routes";
 import paymentRoutes from "./routes/payment.routes";
 import webhookRoutes from "./routes/webhook.routes";
-
-const { version } = require("../package.json") as { version: string };
+import bankRoutes from "./routes/bank.routes";
+import organizationRoutes from "./routes/organization.routes";
+import authRoutes from "./modules/auth/auth.routes";
 
 export function createApp(): Application {
   const app = express();
 
   /**
    * Express is running behind a proxy
-   * (Cloud Run, Render, Railway, Firebase Hosting, Nginx, etc.)
    */
   app.set("trust proxy", 1);
+
+  // ---------------------------------------------------------------------------
+  // Swagger Documentation
+  // ---------------------------------------------------------------------------
+
+  app.use(
+    "/api-docs",
+    swaggerUi.serve,
+    swaggerUi.setup(swaggerSpec)
+  );
 
   // ---------------------------------------------------------------------------
   // 1. Security Headers
@@ -64,11 +68,14 @@ export function createApp(): Application {
   app.use(
     cors({
       origin: (_origin, callback) => {
-        // TODO: Restrict this in production.
         callback(null, true);
       },
       methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-      allowedHeaders: ["Content-Type", "Authorization", "x-api-key"],
+      allowedHeaders: [
+        "Content-Type",
+        "Authorization",
+        "x-api-key",
+      ],
       credentials: true,
     })
   );
@@ -80,7 +87,7 @@ export function createApp(): Application {
   app.use(compression());
 
   // ---------------------------------------------------------------------------
-  // 4. HTTP Request Logging
+  // 4. HTTP Logging
   // ---------------------------------------------------------------------------
 
   app.use(
@@ -100,7 +107,7 @@ export function createApp(): Application {
   );
 
   // ---------------------------------------------------------------------------
-  // 5. Body Parsing + Raw Body Capture
+  // 5. Body Parser
   // ---------------------------------------------------------------------------
 
   app.use(
@@ -121,27 +128,24 @@ export function createApp(): Application {
   );
 
   // ---------------------------------------------------------------------------
-  // Health Check
+  // Health Route
   // ---------------------------------------------------------------------------
 
-  app.get("/health", (_req: Request, res: Response) => {
-    res.status(200).json({
-      success: true,
-      status: "healthy",
-      service: "dorgz-backend",
-      version,
-      environment: config.nodeEnv,
-      uptime: Math.floor(process.uptime()),
-      timestamp: new Date().toISOString(),
-    });
-  });
+  app.use("/health", healthRoutes);
 
   // ---------------------------------------------------------------------------
-  // API Routes
-  // ---------------------------------------------------------------------------
+// API Routes
+// ---------------------------------------------------------------------------
 
-  app.use("/api/v1/payments", paymentRoutes);
-  app.use("/api/v1/webhooks", webhookRoutes);
+app.use("/api/v1/auth", authRoutes);
+
+app.use("/api/v1/banks", bankRoutes);
+
+app.use("/api/v1/organizations", organizationRoutes);
+
+app.use("/api/v1/payments", paymentRoutes);
+
+app.use("/api/v1/webhooks", webhookRoutes);
 
   // ---------------------------------------------------------------------------
   // 404 Handler
@@ -150,7 +154,7 @@ export function createApp(): Application {
   app.use(notFoundHandler);
 
   // ---------------------------------------------------------------------------
-  // Global Error Handler (Must Be Last)
+  // Global Error Handler
   // ---------------------------------------------------------------------------
 
   app.use(globalErrorHandler);
