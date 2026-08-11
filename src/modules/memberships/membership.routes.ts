@@ -29,6 +29,28 @@ const router = Router();
  *     responses:
  *       200:
  *         description: Pending memberships retrieved successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: array
+ *                   items:
+ *                     type: object
+ *                     properties:
+ *                       id:
+ *                         type: string
+ *                       userId:
+ *                         type: string
+ *                       organizationId:
+ *                         type: string
+ *                       membershipStatus:
+ *                         type: string
+ *                         example: pending
  */
 router.get(
   "/pending",
@@ -54,11 +76,12 @@ router.get(
  *         description: Memberships retrieved successfully
  */
 router.get(
-  "/organization/:organizationId",
-  asyncHandler(
-    membershipController.organizationMembers
-  )
+    "/organization/:organizationId",
+    asyncHandler(
+        membershipController.organizationMembers
+    )
 );
+
 
 /**
  * @swagger
@@ -77,14 +100,25 @@ router.get(
  *     responses:
  *       200:
  *         description: Membership approved successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Member approved successfully
  *       404:
  *         description: Membership not found
  *       409:
  *         description: Membership is not pending approval
  */
 router.patch(
-  "/:membershipId/approve",
-  asyncHandler(membershipController.approve)
+    "/:membershipId/approve",
+    asyncHandler(membershipController.approve)
 );
 
 /**
@@ -114,6 +148,17 @@ router.patch(
  *     responses:
  *       200:
  *         description: Membership rejected successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Member rejected successfully
  *       404:
  *         description: Membership not found
  *       409:
