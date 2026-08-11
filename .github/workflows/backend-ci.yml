@@ -28,8 +28,14 @@ jobs:
         run: npm run build
 
       - name: Run Integration Tests
+        env:
+          PAYSTACK_SECRET_KEY: sk_test_dummy
+          PAYSTACK_WEBHOOK_SECRET: whsec_dummy
+          JWT_SECRET: test_jwt_secret
+          APP_BASE_URL: http://localhost:3000
+          NODE_ENV: test
         run: npm run test:ci
-
+        
       - name: Generate Coverage
         run: npm run test:coverage
 
