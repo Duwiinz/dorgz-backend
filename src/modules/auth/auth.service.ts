@@ -14,7 +14,10 @@ import type { User } from "../users/user.types";
 import { UserStatus } from "../users/user.types";
 
 import type { Membership } from "../memberships/membership.types";
-import { MembershipStatus } from "../memberships/membership.types";
+import {
+  MembershipStatus,
+  MembershipRole,
+} from "../memberships/membership.types";
 
 import type { AuditLog } from "../audit-logs/audit-log.types";
 import {
@@ -78,9 +81,9 @@ export class AuthService {
     }
 
     const organization =
-  await this.organizationRepository.findByCode(
-    input.organizationCode
-  );
+      await this.organizationRepository.findByCode(
+        input.organizationCode
+      );
 
     if (!organization) {
       throw new AppError(
@@ -118,8 +121,8 @@ export class AuthService {
       id: membershipId,
       userId,
       organizationId: organization.id,
-      membershipStatus:
-        MembershipStatus.PENDING,
+      membershipStatus: MembershipStatus.PENDING,
+      role: MembershipRole.MEMBER,
       joinedAt: now,
       isExecutive: false,
       createdAt: now,

@@ -21,6 +21,26 @@ export enum MembershipStatus {
   INACTIVE = "inactive",
 }
 
+export enum MembershipRole {
+  MEMBER = "member",
+  EXECUTIVE = "executive",
+  SECRETARY = "secretary",
+  ASSISTANTSECRETARY = "assistant secretary",
+  FINANCIALSECRETARY = "financial secretary",
+  PRO = "pro",
+  ASSISTANTPRO = "assistant pro",
+  PRESIDENT = "president",
+  VICEPRESIDENT = "vice president",
+  PROVOST = "provost",
+  ASSISTANTPROVOST = "assistant provost",
+  TREASURER = "treasurer",
+  ASSISTANTTREASURER = "assistant treasurer",
+  PASTOR = "pastor",
+  CHAPLAIN = "chaplain",
+  PARISHPRIEST = "parish priest",
+  ADMIN = "admin",
+}
+
 /**
  * Membership entity.
  */
@@ -39,6 +59,8 @@ export interface Membership {
   // ─────────────────────────────
   membershipStatus: MembershipStatus;
 
+  role: MembershipRole;
+
   roleId?: string;
 
   positionId?: string;
@@ -54,11 +76,11 @@ export interface Membership {
   // Approval
   // ─────────────────────────────
   approvedBy?: string;
-
   approvedAt?: Timestamp;
 
   rejectionReason?: string;
-
+  rejectedBy?: string;
+  rejectedAt?: Timestamp;
   // ─────────────────────────────
   // Audit
   // ─────────────────────────────

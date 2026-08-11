@@ -32,6 +32,7 @@ import webhookRoutes from "./routes/webhook.routes";
 import bankRoutes from "./routes/bank.routes";
 import organizationRoutes from "./routes/organization.routes";
 import authRoutes from "./modules/auth/auth.routes";
+import membershipRoutes from "./modules/memberships/membership.routes";
 
 export function createApp(): Application {
   const app = express();
@@ -146,6 +147,8 @@ app.use("/api/v1/organizations", organizationRoutes);
 app.use("/api/v1/payments", paymentRoutes);
 
 app.use("/api/v1/webhooks", webhookRoutes);
+
+app.use("/api/v1/memberships", membershipRoutes);
 
   // ---------------------------------------------------------------------------
   // 404 Handler

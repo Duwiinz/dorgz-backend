@@ -72,7 +72,7 @@ export class MembershipRepository extends BaseRepository<Membership> {
     status: MembershipStatus
   ): Promise<Membership[]> {
     const snapshot = await this.collection
-      .where("status", "==", status)
+      .where("membershipStatus", "==", status)
       .get();
 
     return snapshot.docs.map(
@@ -88,11 +88,53 @@ export class MembershipRepository extends BaseRepository<Membership> {
   ): Promise<Membership[]> {
     const snapshot = await this.collection
       .where("organizationId", "==", organizationId)
-      .where("status", "==", MembershipStatus.PENDING)
+      .where(
+        "membershipStatus",
+        "==",
+        MembershipStatus.PENDING
+      )
       .get();
 
     return snapshot.docs.map(
       (doc) => doc.data() as Membership
     );
   }
+
+  async approveMembership(
+    membershipId: string,
+    approvedBy: string
+  ): Promise<void> {
+    await this.collection.doc(membershipId).update({
+      membershipStatus: MembershipStatus.ACTIVE,
+      approvedBy,
+      approvedAt: new Date(),
+      updatedAt: new Date(),
+    });
+  }
+
+  async rejectMembership(
+    membershipId: string,
+    rejectedBy: string,
+    reason?: string
+  ): Promise<void> {
+    await this.collection.doc(membershipId).update({
+      membershipStatus: MembershipStatus.REJECTED,
+      rejectedBy,
+      rejectedAt: new Date(),
+      rejectionReason: reason ?? null,
+      updatedAt: new Date(),
+    });
+  }
+
+  async findById(id: string): Promise<Membership | null> {
+    const doc = await this.collection.doc(id).get();
+
+    if (!doc.exists) {
+      return null;
+    }
+
+    return doc.data() as Membership;
+  }
+
+
 }
