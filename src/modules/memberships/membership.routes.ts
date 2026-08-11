@@ -5,13 +5,54 @@ import { asyncHandler } from "../../utils/asyncHandler";
 
 const router = Router();
 
-// Get pending members for an organization
+/**
+ * @swagger
+ * tags:
+ *   - name: Memberships
+ *     description: Organization membership management
+ */
+
+/**
+ * @swagger
+ * /api/v1/memberships/pending:
+ *   get:
+ *     summary: Get pending memberships for an organization
+ *     tags:
+ *       - Memberships
+ *     parameters:
+ *       - in: query
+ *         name: organizationId
+ *         required: true
+ *         schema:
+ *           type: string
+ *         example: vMyMYwE2cyKbYoMVoQsV
+ *     responses:
+ *       200:
+ *         description: Pending memberships retrieved successfully
+ */
 router.get(
   "/pending",
   asyncHandler(membershipController.pending)
 );
 
-// Get all members for an organization
+/**
+ * @swagger
+ * /api/v1/memberships/organization/{organizationId}:
+ *   get:
+ *     summary: Get all memberships for an organization
+ *     tags:
+ *       - Memberships
+ *     parameters:
+ *       - in: path
+ *         name: organizationId
+ *         required: true
+ *         schema:
+ *           type: string
+ *         example: vMyMYwE2cyKbYoMVoQsV
+ *     responses:
+ *       200:
+ *         description: Memberships retrieved successfully
+ */
 router.get(
   "/organization/:organizationId",
   asyncHandler(
@@ -19,13 +60,65 @@ router.get(
   )
 );
 
-// Approve a membership
+/**
+ * @swagger
+ * /api/v1/memberships/{membershipId}/approve:
+ *   patch:
+ *     summary: Approve a pending membership
+ *     tags:
+ *       - Memberships
+ *     parameters:
+ *       - in: path
+ *         name: membershipId
+ *         required: true
+ *         schema:
+ *           type: string
+ *         example: mbr_05b37e5b-deac-4c22-bcdf-758e54c4711f
+ *     responses:
+ *       200:
+ *         description: Membership approved successfully
+ *       404:
+ *         description: Membership not found
+ *       409:
+ *         description: Membership is not pending approval
+ */
 router.patch(
   "/:membershipId/approve",
   asyncHandler(membershipController.approve)
 );
 
-// Reject a membership
+/**
+ * @swagger
+ * /api/v1/memberships/{membershipId}/reject:
+ *   patch:
+ *     summary: Reject a pending membership
+ *     tags:
+ *       - Memberships
+ *     parameters:
+ *       - in: path
+ *         name: membershipId
+ *         required: true
+ *         schema:
+ *           type: string
+ *         example: mbr_05b37e5b-deac-4c22-bcdf-758e54c4711f
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               reason:
+ *                 type: string
+ *                 example: Incomplete registration information
+ *     responses:
+ *       200:
+ *         description: Membership rejected successfully
+ *       404:
+ *         description: Membership not found
+ *       409:
+ *         description: Membership is not pending approval
+ */
 router.patch(
   "/:membershipId/reject",
   asyncHandler(membershipController.reject)
