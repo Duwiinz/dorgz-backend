@@ -33,15 +33,19 @@ jobs:
           PAYSTACK_WEBHOOK_SECRET: whsec_dummy
           JWT_SECRET: test_jwt_secret
           APP_BASE_URL: http://localhost:3000
+          RESEND_API_KEY: re_test_dummy
+          RESEND_FROM_EMAIL: onboarding@resend.dev
           NODE_ENV: test
         run: npm run test:ci
-
+  
       - name: Generate Coverage
         env:
           PAYSTACK_SECRET_KEY: sk_test_dummy
           PAYSTACK_WEBHOOK_SECRET: whsec_dummy
           JWT_SECRET: test_jwt_secret
           APP_BASE_URL: http://localhost:3000
+          RESEND_API_KEY: re_test_dummy
+          RESEND_FROM_EMAIL: onboarding@resend.dev
           NODE_ENV: test
         run: npm run test:coverage
 
