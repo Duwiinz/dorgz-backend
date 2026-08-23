@@ -1,4 +1,5 @@
 import swaggerJsdoc from "swagger-jsdoc";
+import { config } from "./env";
 
 const options: swaggerJsdoc.Options = {
   definition: {
@@ -10,11 +11,9 @@ const options: swaggerJsdoc.Options = {
     },
     servers: [
       {
-        url:
-          process.env.APP_BASE_URL ??
-          "http://localhost:3000",
-        description: process.env.APP_BASE_URL
-          ? "Render"
+        url: config.appBaseUrl,
+        description: config.isProduction
+          ? "Production"
           : "Local",
       },
     ],
