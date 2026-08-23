@@ -52,7 +52,11 @@ const router = Router();
  *                 example: DORGZ-XYL6RR
  *     responses:
  *       201:
- *         description: Registration submitted successfully.
+ *         description: Registration submitted successfully. Verification email sent.
+ *       409:
+ *         description: Email already registered.
+ *       404:
+ *         description: Organization not found.
  */
 router.post(
   "/register",
@@ -63,7 +67,24 @@ router.post(
  * @swagger
  * /api/v1/auth/login:
  *   post:
- *     summary: Authenticate a user and return access and refresh tokens.
+ *     summary: Authenticate a member and return tokens + active memberships.
+ *     description: >
+ *       Login is gated in this order:
+ *
+ *       1. **Wrong credentials** → 401 USER_NOT_FOUND
+ *
+ *       2. **Account suspended/deactivated** → 403 ACCOUNT_SUSPENDED
+ *
+ *       3. **Email not verified** → 403 EMAIL_NOT_VERIFIED
+ *
+ *       4. **No active organization membership** → 403 NO_ACTIVE_MEMBERSHIP
+ *
+ *       On success, returns JWT tokens and all active memberships across
+ *       organizations. The Flutter app should not assume a single org —
+ *       a user can be an active member of multiple organizations.
+ *
+ *       Note: user.status does NOT represent organization membership approval.
+ *       Membership approval is tracked per-org on each Membership record.
  *     tags:
  *       - Authentication
  *     requestBody:
@@ -87,12 +108,153 @@ router.post(
  *     responses:
  *       200:
  *         description: Login successful.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Login successful
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     accessToken:
+ *                       type: string
+ *                     refreshToken:
+ *                       type: string
+ *                     tokenType:
+ *                       type: string
+ *                       example: Bearer
+ *                     expiresIn:
+ *                       type: integer
+ *                       example: 900
+ *                     memberships:
+ *                       type: array
+ *                       description: All active org memberships for this user.
+ *                       items:
+ *                         type: object
+ *                         properties:
+ *                           membershipId:
+ *                             type: string
+ *                           organizationId:
+ *                             type: string
+ *                           membershipStatus:
+ *                             type: string
+ *                             example: active
+ *                           role:
+ *                             type: string
+ *                             example: member
  *       401:
- *         description: Invalid credentials.
+ *         description: Invalid email or password.
+ *       403:
+ *         description: >
+ *           One of: ACCOUNT_SUSPENDED, EMAIL_NOT_VERIFIED, NO_ACTIVE_MEMBERSHIP.
+ *           Check the `code` field in the response body to distinguish.
  */
 router.post(
   "/login",
   AuthController.login
+);
+
+/**
+ * @swagger
+ * /api/v1/auth/verify-email:
+ *   get:
+ *     summary: Verify a member's email address via link in the verification email.
+ *     description: >
+ *       Called when the member clicks the link in their verification email.
+ *       The raw token is passed as a query parameter.
+ *       Email verification does NOT activate the membership; membership approval
+ *       is a separate step performed by an organization admin.
+ *     tags:
+ *       - Authentication
+ *     parameters:
+ *       - in: query
+ *         name: token
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Raw verification token from the email link.
+ *         example: "a1b2c3d4e5f6..."
+ *     responses:
+ *       200:
+ *         description: Email verified successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: "Email verified successfully. Your membership is awaiting approval."
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     userId:
+ *                       type: string
+ *                     email:
+ *                       type: string
+ *       400:
+ *         description: Invalid, expired, or already-used token.
+ */
+router.get(
+  "/verify-email",
+  AuthController.verifyEmail
+);
+
+/**
+ * @swagger
+ * /api/v1/auth/resend-verification:
+ *   post:
+ *     summary: Resend a verification email to an unverified member.
+ *     description: >
+ *       Generates a new 30-minute verification token and sends it via email.
+ *       Returns the same success message whether or not the email is registered,
+ *       to avoid exposing user data. Returns 409 if the email is already verified.
+ *     tags:
+ *       - Authentication
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - email
+ *             properties:
+ *               email:
+ *                 type: string
+ *                 format: email
+ *                 example: evans@gmail.com
+ *     responses:
+ *       200:
+ *         description: Resend request processed (ambiguous by design).
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: "If that email is registered and unverified, a new verification link has been sent."
+ *       409:
+ *         description: Email address is already verified.
+ *       400:
+ *         description: Validation error (invalid email format).
+ */
+router.post(
+  "/resend-verification",
+  AuthController.resendVerification
 );
 
 export default router;

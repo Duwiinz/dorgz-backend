@@ -51,7 +51,8 @@ export class MembershipService {
 
     await this.membershipRepository.approveMembership(
       membershipId,
-      approvedBy
+      approvedBy,
+      membership.organizationId
     );
 
     return {

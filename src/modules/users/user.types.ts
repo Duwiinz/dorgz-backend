@@ -23,10 +23,10 @@ export enum UserStatus {
 }
 
 export enum LoginProvider {
-  EMAIL = "email",
-  GOOGLE = "google",
-  APPLE = "apple",
-  MICROSOFT = "microsoft",
+    EMAIL = "email",
+    GOOGLE = "google",
+    APPLE = "apple",
+    MICROSOFT = "microsoft",
 }
 
 /**
@@ -48,6 +48,11 @@ export interface User {
     email: string;
 
     phoneNumber: string;
+
+    gender?: string;
+    dateOfBirth?: string;
+    address?: string;
+    occupation?: string;
 
     profilePhoto?: {
         url: string;

@@ -4,13 +4,16 @@
  * Membership Firestore repository.
  */
 
-import type { Firestore } from "firebase-admin/firestore";
+import { FieldValue, Timestamp, type Firestore } from "firebase-admin/firestore";
 
 import { Collections } from "../../constants/collections";
 import { BaseRepository } from "../../shared/database/base.repository";
 
 import type { Membership } from "./membership.types";
 import { MembershipStatus } from "./membership.types";
+
+import { AppError } from "../../shared/errors/app-error";
+import { ErrorCodes } from "../../shared/errors/error-codes";
 
 export class MembershipRepository extends BaseRepository<Membership> {
   constructor(db: Firestore) {
@@ -43,6 +46,26 @@ export class MembershipRepository extends BaseRepository<Membership> {
   async findByUser(userId: string): Promise<Membership[]> {
     const snapshot = await this.collection
       .where("userId", "==", userId)
+      .get();
+
+    return snapshot.docs.map(
+      (doc) => doc.data() as Membership
+    );
+  }
+
+  /**
+   * Get all ACTIVE memberships for a user across all organizations.
+   *
+   * Used during login to verify the user has at least one
+   * approved organization membership.
+   *
+   * A user can belong to multiple organizations, so this may
+   * return more than one record.
+   */
+  async findActiveByUser(userId: string): Promise<Membership[]> {
+    const snapshot = await this.collection
+      .where("userId", "==", userId)
+      .where("membershipStatus", "==", MembershipStatus.ACTIVE)
       .get();
 
     return snapshot.docs.map(
@@ -100,29 +123,93 @@ export class MembershipRepository extends BaseRepository<Membership> {
     );
   }
 
+  /**
+   * Approve a membership and atomically increment the
+   * organization's memberCount.
+   *
+   * memberCount only reflects ACTIVE memberships.
+   */
   async approveMembership(
     membershipId: string,
-    approvedBy: string
+    approvedBy: string,
+    organizationId: string
   ): Promise<void> {
-    await this.collection.doc(membershipId).update({
-      membershipStatus: MembershipStatus.ACTIVE,
-      approvedBy,
-      approvedAt: new Date(),
-      updatedAt: new Date(),
+    const now = Timestamp.now();
+
+    await this.db.runTransaction(async (transaction) => {
+      const membershipRef = this.collection.doc(membershipId);
+
+      const membershipSnapshot =
+        await transaction.get(membershipRef);
+
+      if (!membershipSnapshot.exists) {
+        throw new AppError(
+          "Membership not found",
+          404,
+          ErrorCodes.MEMBERSHIP_NOT_FOUND
+        );
+      }
+
+      const membership =
+        membershipSnapshot.data() as Membership;
+
+      if (
+        membership.membershipStatus !==
+        MembershipStatus.PENDING
+      ) {
+        throw new AppError(
+          "Membership is not pending approval",
+          409,
+          ErrorCodes.INVALID_OPERATION
+        );
+      }
+
+      if (
+        membership.organizationId !== organizationId
+      ) {
+        throw new AppError(
+          "Membership does not belong to this organization",
+          400,
+          ErrorCodes.INVALID_OPERATION
+        );
+      }
+
+      const orgRef = this.db
+        .collection(Collections.ORGANIZATIONS)
+        .doc(organizationId);
+
+      transaction.update(membershipRef, {
+        membershipStatus: MembershipStatus.ACTIVE,
+        approvedBy,
+        approvedAt: now,
+        updatedAt: now,
+      });
+
+      transaction.update(orgRef, {
+        memberCount: FieldValue.increment(1),
+        updatedAt: now,
+      });
     });
   }
 
+  /**
+   * Reject a membership.
+   *
+   * memberCount is not changed — pending members never count.
+   */
   async rejectMembership(
     membershipId: string,
     rejectedBy: string,
     reason?: string
   ): Promise<void> {
+    const now = Timestamp.now();
+
     await this.collection.doc(membershipId).update({
       membershipStatus: MembershipStatus.REJECTED,
       rejectedBy,
-      rejectedAt: new Date(),
+      rejectedAt: now,
       rejectionReason: reason ?? null,
-      updatedAt: new Date(),
+      updatedAt: now,
     });
   }
 
@@ -135,6 +222,4 @@ export class MembershipRepository extends BaseRepository<Membership> {
 
     return doc.data() as Membership;
   }
-
-
 }

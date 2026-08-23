@@ -14,6 +14,11 @@ export interface Organization {
   organizationCode: string;
   name: string;
   status?: string;
+  /**
+   * Number of ACTIVE (approved) memberships.
+   * Pending and rejected memberships do not count.
+   */
+  memberCount?: number;
 }
 
 export class OrganizationRepository extends BaseRepository<Organization> {

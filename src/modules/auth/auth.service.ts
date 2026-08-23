@@ -30,6 +30,7 @@ import type {
   RegisterResponse,
   LoginRequest,
   LoginResponse,
+  ResendVerificationRequest,
 } from "./auth.types";
 
 import { hashPassword } from "../../shared/security/password";
@@ -56,6 +57,9 @@ import {
 
 import { hashToken } from "../../shared/security/crypto";
 
+import { EmailVerificationService } from "../email-verifications/email-verification.service";
+import { emailService } from "../../shared/email/email.service";
+
 export class AuthService {
   constructor(
     private readonly userRepository: UserRepository,
@@ -63,7 +67,8 @@ export class AuthService {
     private readonly organizationRepository: OrganizationRepository,
     private readonly auditLogRepository: AuditLogRepository,
     private readonly refreshTokenRepository: RefreshTokenRepository,
-    private readonly deviceSessionRepository: DeviceSessionRepository
+    private readonly deviceSessionRepository: DeviceSessionRepository,
+    private readonly emailVerificationService: EmailVerificationService
   ) { }
 
   async register(
@@ -105,14 +110,27 @@ export class AuthService {
 
     const user: User = {
       id: userId,
+
       firstName: input.firstName,
       lastName: input.lastName,
+
       email: input.email,
       phoneNumber: input.phoneNumber,
+
+      gender: input.gender,
+      dateOfBirth: input.dateOfBirth,
+      address: input.address,
+      occupation: input.occupation,
+
       passwordHash,
+
       provider: LoginProvider.EMAIL,
+
       emailVerified: false,
-      status: UserStatus.ACTIVE,
+
+      // New registrations must wait for email verification.
+      status: UserStatus.PENDING,
+
       createdAt: now,
       updatedAt: now,
     };
@@ -158,6 +176,17 @@ export class AuthService {
       transaction.set(auditLogRef, auditLog);
     });
 
+    const verificationToken =
+      await this.emailVerificationService.createVerification(
+        userId,
+        input.email
+      );
+
+    await emailService.sendVerificationEmail(
+      input.email,
+      verificationToken
+    );
+
     return {
       success: true,
       message:
@@ -168,6 +197,7 @@ export class AuthService {
   async login(
     input: LoginRequest
   ): Promise<LoginResponse> {
+    // ── Gate 1: credentials ────────────────────────────────────────────────
     const user = await this.userRepository.findByEmail(
       input.email
     );
@@ -193,14 +223,67 @@ export class AuthService {
       );
     }
 
-    if (user.status !== UserStatus.ACTIVE) {
+    // ── Gate 2: account-level status ──────────────────────────────────────
+    //
+    // SUSPENDED / DEACTIVATED = admin action; reject immediately.
+    // PENDING / ACTIVE = continue to email/membership checks.
+    //
+    // NOTE: user.status does NOT represent organization membership.
+    // A user can be ACTIVE (verified email) yet have no approved membership
+    // because they belong to multiple organizations and approval is per-org.
+    if (
+      user.status === UserStatus.SUSPENDED ||
+      user.status === UserStatus.DEACTIVATED
+    ) {
       throw new AppError(
-        "Account is not active",
+        "Your account has been suspended or deactivated. Please contact support.",
         403,
-        ErrorCodes.PERMISSION_DENIED
+        ErrorCodes.ACCOUNT_SUSPENDED
       );
     }
 
+    // ── Gate 3: email verification ────────────────────────────────────────
+    if (!user.emailVerified) {
+      throw new AppError(
+        "Please verify your email address before logging in.",
+        403,
+        ErrorCodes.EMAIL_NOT_VERIFIED
+      );
+    }
+
+    // ── Gate 4: organization membership ───────────────────────────────────
+    //
+    // Login is organization-specific.
+    // The organizationId is supplied by the app based on the
+    // organization the member is trying to access.
+    //
+    // The user must have an ACTIVE membership for THIS organization.
+    const membership =
+      await this.membershipRepository.findByUserAndOrganization(
+        user.id,
+        input.organizationId
+      );
+
+    if (!membership) {
+      throw new AppError(
+        "You are not a member of this organization.",
+        403,
+        ErrorCodes.NO_ACTIVE_MEMBERSHIP
+      );
+    }
+
+    if (
+      membership.membershipStatus !==
+      MembershipStatus.ACTIVE
+    ) {
+      throw new AppError(
+        "Your membership is awaiting organization approval.",
+        403,
+        ErrorCodes.NO_ACTIVE_MEMBERSHIP
+      );
+    }
+
+    // ── Issue tokens ──────────────────────────────────────────────────────
     const accessToken = generateAccessToken(
       user.id,
       user.email
@@ -243,7 +326,7 @@ export class AuthService {
 
     const auditLog: AuditLog = {
       id: `adt_${uuid()}`,
-      organizationId: "system",
+      organizationId: membership.organizationId,
       userId: user.id,
       action: AuditAction.LOGIN,
       entity: AuditEntity.USER,
@@ -273,6 +356,40 @@ export class AuthService {
       refreshToken: refreshTokenValue,
       tokenType: "Bearer",
       expiresIn: 900,
+      organizationId: membership.organizationId,
+    };
+  }
+
+  /**
+   * Resends the email verification link.
+   *
+   * Returns the same success message whether the email is registered or not,
+   * to avoid exposing user data. Returns 409 AppError if already verified.
+   * Does not change membershipStatus.
+   */
+  async resendVerification(
+    input: ResendVerificationRequest
+  ): Promise<{ success: boolean; message: string }> {
+    const AMBIGUOUS_MESSAGE =
+      "If that email is registered and unverified, a new verification link has been sent.";
+
+    // Returns null when user not found — we still respond with the same
+    // message to avoid leaking whether the email is registered.
+    const rawToken =
+      await this.emailVerificationService.resendVerification(
+        input.email
+      );
+
+    if (rawToken !== null) {
+      await emailService.sendVerificationEmail(
+        input.email,
+        rawToken
+      );
+    }
+
+    return {
+      success: true,
+      message: AMBIGUOUS_MESSAGE,
     };
   }
 

@@ -14,12 +14,22 @@ import { OrganizationRepository } from "../organizations/organization.repository
 import { AuditLogRepository } from "../audit-logs/audit-log.repository";
 
 import { AuthService } from "./auth.service";
-import { registerSchema } from "./auth.validator";
+import {
+  registerSchema,
+  loginSchema,
+  resendVerificationSchema,
+} from "./auth.validator";
 
 import { RefreshTokenRepository } from "../refresh-tokens/refresh-token.repository";
 import { DeviceSessionRepository } from "../device-sessions/device-session.repository";
 
-import { loginSchema } from "./auth.validator";
+import {
+  emailVerificationService,
+} from "../email-verifications/email-verification.service";
+
+import { AppError } from "../../shared/errors/app-error";
+import { ErrorCodes } from "../../shared/errors/error-codes";
+
 
 const authService = new AuthService(
   new UserRepository(db),
@@ -27,8 +37,10 @@ const authService = new AuthService(
   new OrganizationRepository(db),
   new AuditLogRepository(db),
   new RefreshTokenRepository(db),
-  new DeviceSessionRepository(db)
+  new DeviceSessionRepository(db),
+  emailVerificationService
 );
+
 export class AuthController {
   static async register(
     req: Request,
@@ -61,6 +73,66 @@ export class AuthController {
         message: "Login successful",
         data: result,
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * GET /api/v1/auth/verify-email?token=<raw_token>
+   *
+   * Verifies the member's email address.
+   * Does NOT activate the membership — that requires separate admin approval.
+   */
+  static async verifyEmail(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const token = req.query.token as string | undefined;
+
+      if (!token || token.trim() === "") {
+        throw new AppError(
+          "Verification token is required.",
+          400,
+          ErrorCodes.VALIDATION_ERROR
+        );
+      }
+
+      const verification =
+        await emailVerificationService.verifyEmail(token.trim());
+
+      res.status(200).json({
+        success: true,
+        message: "Email verified successfully. Your membership is awaiting approval.",
+        data: {
+          userId: verification.userId,
+          email: verification.email,
+        },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /api/v1/auth/resend-verification
+   *
+   * Sends a new verification email. Deliberately vague in its response
+   * to avoid exposing whether an email address is registered.
+   */
+  static async resendVerification(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const input = resendVerificationSchema.parse(req.body);
+
+      const result = await authService.resendVerification(input);
+
+      res.status(200).json(result);
     } catch (error) {
       next(error);
     }

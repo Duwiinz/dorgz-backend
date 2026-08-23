@@ -28,6 +28,10 @@ const envSchema = z.object({
   // Paystack
   PAYSTACK_SECRET_KEY: z.string().min(1),
 
+  // Resend
+  RESEND_API_KEY: z.string().min(1),
+  RESEND_FROM_EMAIL: z.string().email(),
+
   // JWT
   JWT_SECRET: z.string().min(1),
 
@@ -68,6 +72,11 @@ export const config = {
 
   paystack: {
     secretKey: raw.PAYSTACK_SECRET_KEY,
+  },
+
+  resend: {
+    apiKey: raw.RESEND_API_KEY,
+    fromEmail: raw.RESEND_FROM_EMAIL,
   },
 
   firebase: {
