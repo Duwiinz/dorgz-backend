@@ -117,10 +117,21 @@ export class AuthService {
       email: input.email,
       phoneNumber: input.phoneNumber,
 
-      gender: input.gender,
-      dateOfBirth: input.dateOfBirth,
-      address: input.address,
-      occupation: input.occupation,
+      ...(input.gender !== undefined && {
+        gender: input.gender,
+      }),
+
+      ...(input.dateOfBirth !== undefined && {
+        dateOfBirth: input.dateOfBirth,
+      }),
+
+      ...(input.address !== undefined && {
+        address: input.address,
+      }),
+
+      ...(input.occupation !== undefined && {
+        occupation: input.occupation,
+      }),
 
       passwordHash,
 
