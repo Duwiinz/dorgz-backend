@@ -30,7 +30,12 @@ export class UserRepository extends BaseRepository<User> {
       return null;
     }
 
-    return snapshot.docs[0].data() as User;
+    const doc = snapshot.docs[0];
+
+    return {
+      ...doc.data(),
+      id: doc.id,
+    } as User;
   }
 
   /**
@@ -44,28 +49,34 @@ export class UserRepository extends BaseRepository<User> {
    * Finds a user by phone number.
    */
   async findByPhoneNumber(phoneNumber: string): Promise<User | null> {
-    const snapshot = await this.collection
-      .where("phoneNumber", "==", phoneNumber)
-      .limit(1)
-      .get();
+  const snapshot = await this.collection
+    .where("phoneNumber", "==", phoneNumber)
+    .limit(1)
+    .get();
 
-    if (snapshot.empty) {
-      return null;
-    }
-
-    return snapshot.docs[0].data() as User;
+  if (snapshot.empty) {
+    return null;
   }
+
+  const doc = snapshot.docs[0];
+
+  return {
+    ...doc.data(),
+    id: doc.id,
+  } as User;
+}
 
   /**
    * Finds users by status.
    */
   async findByStatus(status: UserStatus): Promise<User[]> {
-    const snapshot = await this.collection
-      .where("status", "==", status)
-      .get();
+  const snapshot = await this.collection
+    .where("status", "==", status)
+    .get();
 
-    return snapshot.docs.map(
-      (doc) => doc.data() as User
-    );
-  }
+  return snapshot.docs.map((doc) => ({
+    ...doc.data(),
+    id: doc.id,
+  }) as User);
+}
 }
