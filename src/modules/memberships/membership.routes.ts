@@ -66,6 +66,8 @@ router.get(
  *     summary: Get all memberships for an organization
  *     tags:
  *       - Memberships
+ *     security:
+ *       - bearerAuth: []
  *     parameters:
  *       - in: path
  *         name: organizationId
@@ -76,6 +78,8 @@ router.get(
  *     responses:
  *       200:
  *         description: Memberships retrieved successfully
+ *       401:
+ *         description: Authentication required or access token is invalid
  */
 router.get(
   "/organization/:organizationId",
@@ -84,7 +88,6 @@ router.get(
     membershipController.organizationMembers
   )
 );
-
 
 /**
  * @swagger

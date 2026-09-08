@@ -4,11 +4,13 @@ import { config } from "./env";
 const options: swaggerJsdoc.Options = {
   definition: {
     openapi: "3.0.3",
+
     info: {
       title: "D'Orgz API",
       version: "1.0.0",
       description: "D'Orgz Backend API",
     },
+
     servers: [
       {
         url: config.appBaseUrl,
@@ -17,6 +19,16 @@ const options: swaggerJsdoc.Options = {
           : "Local",
       },
     ],
+
+    components: {
+      securitySchemes: {
+        bearerAuth: {
+          type: "http",
+          scheme: "bearer",
+          bearerFormat: "JWT",
+        },
+      },
+    },
   },
 
   apis: [
