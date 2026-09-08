@@ -238,10 +238,7 @@ export class AuthService {
     //
     // SUSPENDED / DEACTIVATED = admin action; reject immediately.
     // PENDING / ACTIVE = continue to email/membership checks.
-    //
-    // NOTE: user.status does NOT represent organization membership.
-    // A user can be ACTIVE (verified email) yet have no approved membership
-    // because they belong to multiple organizations and approval is per-org.
+
     if (
       user.status === UserStatus.SUSPENDED ||
       user.status === UserStatus.DEACTIVATED

@@ -43,12 +43,6 @@ export interface LoginRequest {
  * The Flutter app receives ALL active memberships so the user
  * can interact with multiple organizations without re-authenticating.
  */
-export interface MembershipSummary {
-  membershipId: string;
-  organizationId: string;
-  membershipStatus: string;
-  role: string;
-}
 
 export interface LoginResponse {
   accessToken: string;

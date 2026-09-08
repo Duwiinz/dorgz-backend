@@ -3,6 +3,8 @@ import { Router } from "express";
 import { membershipController } from "./membership.controller";
 import { asyncHandler } from "../../utils/asyncHandler";
 
+import { authenticate } from "../../shared/middleware/authenticate";
+
 const router = Router();
 
 /**
@@ -76,10 +78,11 @@ router.get(
  *         description: Memberships retrieved successfully
  */
 router.get(
-    "/organization/:organizationId",
-    asyncHandler(
-        membershipController.organizationMembers
-    )
+  "/organization/:organizationId",
+  authenticate,
+  asyncHandler(
+    membershipController.organizationMembers
+  )
 );
 
 
