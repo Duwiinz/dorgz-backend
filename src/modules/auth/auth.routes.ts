@@ -47,6 +47,19 @@ const router = Router();
  *                 type: string
  *                 format: password
  *                 example: Password@123
+ *               gender:
+ *                 type: string
+ *                 example: Male
+ *               dateOfBirth:
+ *                 type: string
+ *                 format: date
+ *                 example: 1995-08-20
+ *               address:
+ *                 type: string
+ *                 example: 12 Example Street, Lagos
+ *               occupation:
+ *                 type: string
+ *                 example: Software Engineer
  *               organizationCode:
  *                 type: string
  *                 example: DORGZ-XYL6RR
@@ -166,7 +179,7 @@ router.post(
  *   get:
  *     summary: Verify a member's email address via link in the verification email.
  *     description: >
- *       Called when the member clicks the link in their verification email.
+ *       Called when the member clicks the link in the verification email.
  *       The raw token is passed as a query parameter.
  *       Email verification does NOT activate the membership; membership approval
  *       is a separate step performed by an organization admin.
