@@ -4,7 +4,10 @@
  * Organization Firestore repository.
  */
 
-import type { Firestore } from "firebase-admin/firestore";
+import type {
+  DocumentData,
+  Firestore,
+} from "firebase-admin/firestore";
 
 import { Collections } from "../../constants/collections";
 import { BaseRepository } from "../../shared/database/base.repository";
@@ -14,16 +17,54 @@ export interface Organization {
   organizationCode: string;
   name: string;
   status?: string;
+  isVerified?: boolean;
   /**
    * Number of ACTIVE (approved) memberships.
    * Pending and rejected memberships do not count.
    */
   memberCount?: number;
+  logoUrl?: string | null;
 }
 
 export class OrganizationRepository extends BaseRepository<Organization> {
   constructor(db: Firestore) {
     super(db, Collections.ORGANIZATIONS);
+  }
+
+  private mapDocument(
+    id: string,
+    data: DocumentData
+  ): Organization {
+    return {
+      id,
+      organizationCode: data.organizationCode ?? "",
+      name: data.organizationName ?? data.name ?? "",
+      status: data.status,
+      isVerified: Boolean(data.isVerified),
+      memberCount: data.memberCount,
+      logoUrl: data.logo?.url ?? null,
+    };
+  }
+
+  /**
+   * Find organization by document ID with normalized fields.
+   */
+  async findById(
+    id: string
+  ): Promise<Organization | null> {
+    const doc = await this.collectionRef.doc(id).get();
+
+    if (!doc.exists) {
+      return null;
+    }
+
+    const data = doc.data();
+
+    if (!data) {
+      return null;
+    }
+
+    return this.mapDocument(doc.id, data);
   }
 
   /**
@@ -41,13 +82,8 @@ export class OrganizationRepository extends BaseRepository<Organization> {
       return null;
     }
 
-    const data = snapshot.docs[0].data();
+    const doc = snapshot.docs[0];
 
-    return {
-      id: snapshot.docs[0].id,
-      organizationCode: data.organizationCode,
-      name: data.organizationName,
-      status: data.status,
-    };
+    return this.mapDocument(doc.id, doc.data());
   }
 }

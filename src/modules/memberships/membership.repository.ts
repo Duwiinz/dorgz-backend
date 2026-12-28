@@ -4,6 +4,7 @@
  * Membership Firestore repository.
  */
 
+import { randomInt } from "crypto";
 import { FieldValue, Timestamp, type Firestore } from "firebase-admin/firestore";
 
 import { Collections } from "../../constants/collections";
@@ -178,8 +179,13 @@ export class MembershipRepository extends BaseRepository<Membership> {
         .collection(Collections.ORGANIZATIONS)
         .doc(organizationId);
 
+      const membershipNumber =
+        membership.membershipNumber ??
+        String(randomInt(10000, 100000));
+
       transaction.update(membershipRef, {
         membershipStatus: MembershipStatus.ACTIVE,
+        membershipNumber,
         approvedBy,
         approvedAt: now,
         updatedAt: now,

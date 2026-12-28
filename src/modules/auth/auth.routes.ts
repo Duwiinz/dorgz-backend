@@ -80,7 +80,7 @@ router.post(
  * @swagger
  * /api/v1/auth/login:
  *   post:
- *     summary: Authenticate a member and return tokens + active memberships.
+ *     summary: Authenticate a member for a specific organization and return tokens.
  *     description: >
  *       Login is gated in this order:
  *
@@ -90,14 +90,11 @@ router.post(
  *
  *       3. **Email not verified** → 403 EMAIL_NOT_VERIFIED
  *
- *       4. **No active organization membership** → 403 NO_ACTIVE_MEMBERSHIP
+ *       4. **No active membership for the requested organization** → 403 NO_ACTIVE_MEMBERSHIP
  *
- *       On success, returns JWT tokens and all active memberships across
- *       organizations. The Flutter app should not assume a single org —
- *       a user can be an active member of multiple organizations.
- *
- *       Note: user.status does NOT represent organization membership approval.
- *       Membership approval is tracked per-org on each Membership record.
+ *       On success, returns JWT tokens and the active `organizationId`.
+ *       Access tokens remain user-scoped (15m expiry); use `POST /api/v1/auth/refresh`
+ *       to renew them with the `refreshToken`.
  *     tags:
  *       - Authentication
  *     requestBody:
@@ -109,6 +106,7 @@ router.post(
  *             required:
  *               - email
  *               - password
+ *               - organizationId
  *             properties:
  *               email:
  *                 type: string
@@ -118,6 +116,9 @@ router.post(
  *                 type: string
  *                 format: password
  *                 example: Password@123
+ *               organizationId:
+ *                 type: string
+ *                 example: vMyMYwE2cyKbYoMVoQsV
  *     responses:
  *       200:
  *         description: Login successful.
@@ -145,22 +146,9 @@ router.post(
  *                     expiresIn:
  *                       type: integer
  *                       example: 900
- *                     memberships:
- *                       type: array
- *                       description: All active org memberships for this user.
- *                       items:
- *                         type: object
- *                         properties:
- *                           membershipId:
- *                             type: string
- *                           organizationId:
- *                             type: string
- *                           membershipStatus:
- *                             type: string
- *                             example: active
- *                           role:
- *                             type: string
- *                             example: member
+ *                     organizationId:
+ *                       type: string
+ *                       example: vMyMYwE2cyKbYoMVoQsV
  *       401:
  *         description: Invalid email or password.
  *       403:
@@ -268,6 +256,110 @@ router.get(
 router.post(
   "/resend-verification",
   AuthController.resendVerification
+);
+
+/**
+ * @swagger
+ * /api/v1/auth/refresh:
+ *   post:
+ *     summary: Refresh an expired access token using a refresh token.
+ *     description: >
+ *       Verifies the provided refresh token, revokes it, and issues a new
+ *       access token (15m) plus a rotated refresh token (30d).
+ *     tags:
+ *       - Authentication
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - refreshToken
+ *             properties:
+ *               refreshToken:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Token refreshed successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Token refreshed successfully
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     accessToken:
+ *                       type: string
+ *                     refreshToken:
+ *                       type: string
+ *                     tokenType:
+ *                       type: string
+ *                       example: Bearer
+ *                     expiresIn:
+ *                       type: integer
+ *                       example: 900
+ *       400:
+ *         description: Validation error (missing refreshToken).
+ *       401:
+ *         description: Invalid, revoked, or expired refresh token.
+ *       403:
+ *         description: Account suspended or deactivated.
+ */
+router.post(
+  "/refresh",
+  AuthController.refresh
+);
+
+/**
+ * @swagger
+ * /api/v1/auth/logout:
+ *   post:
+ *     summary: Log out and revoke the given refresh token.
+ *     description: >
+ *       Revokes the refresh token and marks its device session as no longer
+ *       current. Idempotent — returns 200 even if the token is already revoked
+ *       or not found.
+ *     tags:
+ *       - Authentication
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - refreshToken
+ *             properties:
+ *               refreshToken:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Logged out successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Logged out successfully
+ *       400:
+ *         description: Validation error (missing refreshToken).
+ */
+router.post(
+  "/logout",
+  AuthController.logout
 );
 
 export default router;

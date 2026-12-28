@@ -4,6 +4,8 @@
  * Express request type extensions.
  */
 
+import type { Membership } from "../modules/memberships/membership.types";
+
 declare global {
   namespace Express {
     interface User {
@@ -13,6 +15,7 @@ declare global {
 
     interface Request {
       user?: User;
+      membership?: Membership;
     }
   }
 }

@@ -33,6 +33,8 @@ import bankRoutes from "./routes/bank.routes";
 import organizationRoutes from "./routes/organization.routes";
 import authRoutes from "./modules/auth/auth.routes";
 import membershipRoutes from "./modules/memberships/membership.routes";
+import userRoutes from "./modules/users/user.routes";
+import dashboardRoutes from "./modules/dashboard/dashboard.routes";
 
 export function createApp(): Application {
   const app = express();
@@ -149,6 +151,10 @@ app.use("/api/v1/payments", paymentRoutes);
 app.use("/api/v1/webhooks", webhookRoutes);
 
 app.use("/api/v1/memberships", membershipRoutes);
+
+app.use("/api/v1/users", userRoutes);
+
+app.use("/api/v1/dashboard", dashboardRoutes);
 
   // ---------------------------------------------------------------------------
   // 404 Handler

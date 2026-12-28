@@ -18,6 +18,8 @@ import {
   registerSchema,
   loginSchema,
   resendVerificationSchema,
+  refreshTokenSchema,
+  logoutSchema,
 } from "./auth.validator";
 
 import { RefreshTokenRepository } from "../refresh-tokens/refresh-token.repository";
@@ -131,6 +133,52 @@ export class AuthController {
       const input = resendVerificationSchema.parse(req.body);
 
       const result = await authService.resendVerification(input);
+
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /api/v1/auth/refresh
+   *
+   * Issues a new access token and rotates the refresh token.
+   */
+  static async refresh(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const input = refreshTokenSchema.parse(req.body);
+
+      const result = await authService.refreshToken(input);
+
+      res.status(200).json({
+        success: true,
+        message: "Token refreshed successfully",
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /api/v1/auth/logout
+   *
+   * Revokes the provided refresh token and ends the device session.
+   */
+  static async logout(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const input = logoutSchema.parse(req.body);
+
+      const result = await authService.logout(input);
 
       res.status(200).json(result);
     } catch (error) {

@@ -5,8 +5,6 @@ const router = Router();
 
 /**
  * @swagger
- /**
- * @swagger
  * /health:
  *   get:
  *     summary: Check API Health

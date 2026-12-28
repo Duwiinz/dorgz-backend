@@ -73,3 +73,12 @@ export interface User {
 
     updatedAt: Timestamp;
 }
+
+/**
+ * Sanitized user profile returned to authenticated clients.
+ * Never includes `passwordHash`.
+ */
+export interface PublicUserProfile
+    extends Omit<User, "passwordHash"> {
+    profilePhotoUrl: string | null;
+}

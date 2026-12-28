@@ -31,6 +31,9 @@ import type {
   LoginRequest,
   LoginResponse,
   ResendVerificationRequest,
+  RefreshTokenRequest,
+  RefreshTokenResponse,
+  LogoutRequest,
 } from "./auth.types";
 
 import { hashPassword } from "../../shared/security/password";
@@ -53,6 +56,7 @@ import { verifyPassword } from "../../shared/security/password";
 import {
   generateAccessToken,
   generateRefreshToken,
+  verifyRefreshToken,
 } from "../../shared/security/jwt";
 
 import { hashToken } from "../../shared/security/crypto";
@@ -202,6 +206,11 @@ export class AuthService {
       success: true,
       message:
         "Registration submitted successfully. Your membership is awaiting approval.",
+      data: {
+        userId,
+        membershipId,
+        organizationId: organization.id,
+      },
     };
   }
 
@@ -398,6 +407,162 @@ export class AuthService {
     return {
       success: true,
       message: AMBIGUOUS_MESSAGE,
+    };
+  }
+
+  /**
+   * Issues a new access token and rotates the refresh token.
+   */
+  async refreshToken(
+    input: RefreshTokenRequest
+  ): Promise<RefreshTokenResponse> {
+    let payload: ReturnType<typeof verifyRefreshToken>;
+
+    try {
+      payload = verifyRefreshToken(input.refreshToken);
+    } catch {
+      throw new AppError(
+        "Invalid or expired refresh token",
+        401,
+        ErrorCodes.UNAUTHORIZED
+      );
+    }
+
+    if (payload.type !== "refresh" || !payload.sub) {
+      throw new AppError(
+        "Invalid or expired refresh token",
+        401,
+        ErrorCodes.UNAUTHORIZED
+      );
+    }
+
+    const storedToken =
+      await this.refreshTokenRepository.findByHashedToken(
+        hashToken(input.refreshToken)
+      );
+
+    if (
+      !storedToken ||
+      storedToken.isRevoked ||
+      storedToken.userId !== payload.sub ||
+      storedToken.expiresAt.toDate() <= new Date()
+    ) {
+      throw new AppError(
+        "Invalid or expired refresh token",
+        401,
+        ErrorCodes.UNAUTHORIZED
+      );
+    }
+
+    const user = await this.userRepository.findById(
+      storedToken.userId
+    );
+
+    if (!user) {
+      throw new AppError(
+        "Invalid or expired refresh token",
+        401,
+        ErrorCodes.UNAUTHORIZED
+      );
+    }
+
+    if (
+      user.status === UserStatus.SUSPENDED ||
+      user.status === UserStatus.DEACTIVATED
+    ) {
+      throw new AppError(
+        "Your account has been suspended or deactivated. Please contact support.",
+        403,
+        ErrorCodes.ACCOUNT_SUSPENDED
+      );
+    }
+
+    const accessToken = generateAccessToken(
+      user.id,
+      user.email
+    );
+
+    const newRefreshTokenValue = generateRefreshToken(
+      user.id
+    );
+
+    const now = Timestamp.now();
+
+    const newRefreshToken: RefreshToken = {
+      id: `rft_${uuid()}`,
+      userId: user.id,
+      deviceSessionId: storedToken.deviceSessionId,
+      hashedToken: hashToken(newRefreshTokenValue),
+      expiresAt: Timestamp.fromDate(
+        new Date(
+          Date.now() + 30 * 24 * 60 * 60 * 1000
+        )
+      ),
+      isRevoked: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await Promise.all([
+      this.refreshTokenRepository.update(storedToken.id, {
+        isRevoked: true,
+        revokedAt: now,
+        updatedAt: now,
+      }),
+      this.refreshTokenRepository.createToken(
+        newRefreshToken
+      ),
+      this.deviceSessionRepository.update(
+        storedToken.deviceSessionId,
+        {
+          lastSeenAt: now,
+          updatedAt: now,
+        }
+      ),
+    ]);
+
+    return {
+      accessToken,
+      refreshToken: newRefreshTokenValue,
+      tokenType: "Bearer",
+      expiresIn: 900,
+    };
+  }
+
+  /**
+   * Revokes the given refresh token and marks its device session inactive.
+   * Idempotent: returns success even if the token is missing or already revoked.
+   */
+  async logout(
+    input: LogoutRequest
+  ): Promise<{ success: boolean; message: string }> {
+    const storedToken =
+      await this.refreshTokenRepository.findByHashedToken(
+        hashToken(input.refreshToken)
+      );
+
+    if (storedToken && !storedToken.isRevoked) {
+      const now = Timestamp.now();
+
+      await Promise.all([
+        this.refreshTokenRepository.update(storedToken.id, {
+          isRevoked: true,
+          revokedAt: now,
+          updatedAt: now,
+        }),
+        this.deviceSessionRepository.update(
+          storedToken.deviceSessionId,
+          {
+            isCurrent: false,
+            updatedAt: now,
+          }
+        ),
+      ]);
+    }
+
+    return {
+      success: true,
+      message: "Logged out successfully",
     };
   }
 

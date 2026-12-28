@@ -1,5 +1,8 @@
+import path from "path";
 import swaggerJsdoc from "swagger-jsdoc";
 import { config } from "./env";
+
+const ext = __filename.endsWith(".ts") ? "ts" : "js";
 
 const options: swaggerJsdoc.Options = {
   definition: {
@@ -32,8 +35,8 @@ const options: swaggerJsdoc.Options = {
   },
 
   apis: [
-    "./src/routes/*.ts",
-    "./src/modules/**/*.ts",
+    path.join(__dirname, `../routes/*.${ext}`).replace(/\\/g, "/"),
+    path.join(__dirname, `../modules/**/*.${ext}`).replace(/\\/g, "/"),
   ],
 };
 

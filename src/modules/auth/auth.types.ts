@@ -28,8 +28,13 @@ export interface RegisterRequest {
 
 export interface RegisterResponse {
   success: boolean;
-
   message: string;
+
+  data: {
+    userId: string;
+    membershipId: string;
+    organizationId: string;
+  };
 }
 
 export interface LoginRequest {
@@ -58,4 +63,19 @@ export interface VerifyEmailRequest {
 
 export interface ResendVerificationRequest {
   email: string;
+}
+
+export interface RefreshTokenRequest {
+  refreshToken: string;
+}
+
+export interface RefreshTokenResponse {
+  accessToken: string;
+  refreshToken: string;
+  tokenType: "Bearer";
+  expiresIn: number; // seconds
+}
+
+export interface LogoutRequest {
+  refreshToken: string;
 }
