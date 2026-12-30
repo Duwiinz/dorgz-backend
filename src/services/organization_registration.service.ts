@@ -129,6 +129,8 @@ export class OrganizationRegistrationService {
         isVerified: false,
         isActive: false,
 
+        memberCount: 0,
+
         createdAt: now,
         updatedAt: now,
       };

@@ -228,6 +228,8 @@ export interface Organization {
 
   isActive: boolean;
 
+  memberCount?: number;
+
   // ─────────────────────────────
   // Audit
   // ─────────────────────────────

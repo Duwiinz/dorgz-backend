@@ -125,6 +125,25 @@ export class MembershipRepository extends BaseRepository<Membership> {
   }
 
   /**
+   * Count ACTIVE memberships for an organization using server-side aggregation.
+   */
+  async countActiveByOrganization(
+    organizationId: string
+  ): Promise<number> {
+    const snapshot = await this.collection
+      .where("organizationId", "==", organizationId)
+      .where(
+        "membershipStatus",
+        "==",
+        MembershipStatus.ACTIVE
+      )
+      .count()
+      .get();
+
+    return snapshot.data().count;
+  }
+
+  /**
    * Approve a membership and atomically increment the
    * organization's memberCount.
    *

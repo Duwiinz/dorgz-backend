@@ -11,6 +11,7 @@ import type {
 
 import { Collections } from "../../constants/collections";
 import { BaseRepository } from "../../shared/database/base.repository";
+import type { PublicOrganizationRecord } from "./organization.types";
 
 export interface Organization {
   id: string;
@@ -85,5 +86,40 @@ export class OrganizationRepository extends BaseRepository<Organization> {
     const doc = snapshot.docs[0];
 
     return this.mapDocument(doc.id, doc.data());
+  }
+
+  /**
+   * Fetch all active organizations mapped to safe public discovery fields.
+   * Never exposes bank details, executive contacts, owner IDs, or emails.
+   */
+  async findActiveForDiscovery(): Promise<PublicOrganizationRecord[]> {
+    const snapshot = await this.collectionRef
+      .where("status", "==", "active")
+      .get();
+
+    return snapshot.docs.map((doc) => {
+      const data = doc.data();
+
+      return {
+        id: doc.id,
+        name: data.organizationName ?? data.name ?? "",
+        shortName: data.organizationShortName ?? "",
+        organizationCode: data.organizationCode ?? "",
+        category: data.category ?? "",
+        description: data.description ?? "",
+        logoUrl: data.logo?.url ?? null,
+        location: {
+          city: data.location?.city ?? "",
+          state: data.location?.state ?? "",
+          country: data.location?.country ?? "",
+        },
+        isVerified: Boolean(data.isVerified),
+        subscriptionStatus: data.subscriptionStatus ?? null,
+        memberCount:
+          typeof data.memberCount === "number"
+            ? data.memberCount
+            : undefined,
+      };
+    });
   }
 }

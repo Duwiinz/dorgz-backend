@@ -31,6 +31,7 @@ import paymentRoutes from "./routes/payment.routes";
 import webhookRoutes from "./routes/webhook.routes";
 import bankRoutes from "./routes/bank.routes";
 import organizationRoutes from "./routes/organization.routes";
+import organizationModuleRoutes from "./modules/organizations/organization.routes";
 import authRoutes from "./modules/auth/auth.routes";
 import membershipRoutes from "./modules/memberships/membership.routes";
 import userRoutes from "./modules/users/user.routes";
@@ -143,6 +144,8 @@ export function createApp(): Application {
 app.use("/api/v1/auth", authRoutes);
 
 app.use("/api/v1/banks", bankRoutes);
+
+app.use("/api/v1/organizations", organizationModuleRoutes);
 
 app.use("/api/v1/organizations", organizationRoutes);
 
