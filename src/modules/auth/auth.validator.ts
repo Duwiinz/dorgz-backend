@@ -6,6 +6,17 @@
 
 import { z } from "zod";
 
+export const strongPasswordSchema = z
+  .string()
+  .min(8, "Password must be at least 8 characters")
+  .regex(/[A-Z]/, "Password must contain an uppercase letter")
+  .regex(/[a-z]/, "Password must contain a lowercase letter")
+  .regex(/[0-9]/, "Password must contain a number")
+  .regex(
+    /[^A-Za-z0-9]/,
+    "Password must contain a special character"
+  );
+
 export const registerSchema = z.object({
   firstName: z
     .string()
@@ -33,16 +44,7 @@ export const registerSchema = z.object({
       "Invalid phone number format"
     ),
 
-  password: z
-    .string()
-    .min(8, "Password must be at least 8 characters")
-    .regex(/[A-Z]/, "Password must contain an uppercase letter")
-    .regex(/[a-z]/, "Password must contain a lowercase letter")
-    .regex(/[0-9]/, "Password must contain a number")
-    .regex(
-      /[^A-Za-z0-9]/,
-      "Password must contain a special character"
-    ),
+  password: strongPasswordSchema,
 
   gender: z
     .string()
@@ -113,8 +115,41 @@ export const refreshTokenSchema = z.object({
 
 export const logoutSchema = refreshTokenSchema;
 
+export const forgotPasswordSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .email("Invalid email address")
+    .transform((value) => value.toLowerCase()),
+});
+
+export const verifyResetOtpSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .email("Invalid email address")
+    .transform((value) => value.toLowerCase()),
+
+  otp: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "OTP must be a 6-digit code"),
+});
+
+export const resetPasswordSchema = z.object({
+  resetToken: z
+    .string()
+    .trim()
+    .min(1, "Reset token is required"),
+
+  newPassword: strongPasswordSchema,
+});
+
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type ResendVerificationInput = z.infer<typeof resendVerificationSchema>;
 export type RefreshTokenInput = z.infer<typeof refreshTokenSchema>;
 export type LogoutInput = z.infer<typeof logoutSchema>;
+export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
+export type VerifyResetOtpInput = z.infer<typeof verifyResetOtpSchema>;
+export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;

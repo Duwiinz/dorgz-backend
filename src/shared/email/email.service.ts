@@ -67,6 +67,55 @@ class EmailService {
       `,
     });
   }
+
+  async sendPasswordResetOtpEmail(
+    email: string,
+    otp: string,
+    expiresInMinutes = 10
+  ): Promise<void> {
+    await this.resend.emails.send({
+      from: config.resend.fromEmail,
+      to: email,
+      subject: "Your D'Orgz password reset code",
+      html: `
+        <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #1f2937;">
+          <h2>Reset your D'Orgz password</h2>
+
+          <p>
+            Use the 6-digit verification code below to reset your password:
+          </p>
+
+          <p
+            style="
+              font-size: 32px;
+              font-weight: bold;
+              letter-spacing: 8px;
+              background: #f3f4f6;
+              display: inline-block;
+              padding: 12px 24px;
+              border-radius: 8px;
+              color: #111827;
+            "
+          >
+            ${otp}
+          </p>
+
+          <p>
+            This code will expire in ${expiresInMinutes} minutes.
+          </p>
+
+          <p>
+            If you did not request a password reset, you can safely ignore
+            this email. Your password will remain unchanged.
+          </p>
+
+          <p>
+            — D'Orgz
+          </p>
+        </div>
+      `,
+    });
+  }
 }
 
 export const emailService = new EmailService();

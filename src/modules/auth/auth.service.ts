@@ -34,6 +34,11 @@ import type {
   RefreshTokenRequest,
   RefreshTokenResponse,
   LogoutRequest,
+  ForgotPasswordRequest,
+  ForgotPasswordResponse,
+  VerifyResetOtpRequest,
+  VerifyResetOtpResponse,
+  ResetPasswordRequest,
 } from "./auth.types";
 
 import { hashPassword } from "../../shared/security/password";
@@ -62,6 +67,11 @@ import {
 import { hashToken } from "../../shared/security/crypto";
 
 import { EmailVerificationService } from "../email-verifications/email-verification.service";
+import {
+  OTP_EXPIRY_SECONDS,
+  PasswordResetService,
+  RESEND_COOLDOWN_SECONDS,
+} from "../password-resets/password-reset.service";
 import { emailService } from "../../shared/email/email.service";
 
 export class AuthService {
@@ -72,7 +82,8 @@ export class AuthService {
     private readonly auditLogRepository: AuditLogRepository,
     private readonly refreshTokenRepository: RefreshTokenRepository,
     private readonly deviceSessionRepository: DeviceSessionRepository,
-    private readonly emailVerificationService: EmailVerificationService
+    private readonly emailVerificationService: EmailVerificationService,
+    private readonly passwordResetService: PasswordResetService
   ) { }
 
   async register(
@@ -563,6 +574,69 @@ export class AuthService {
     return {
       success: true,
       message: "Logged out successfully",
+    };
+  }
+
+  /**
+   * Initiates the 3-step forgot-password flow by sending a 6-digit OTP email.
+   * Always returns the same 200 response regardless of whether the email exists,
+   * is suspended, or is within the silent 60-second resend cooldown.
+   */
+  async forgotPassword(
+    input: ForgotPasswordRequest
+  ): Promise<ForgotPasswordResponse> {
+    const issued =
+      await this.passwordResetService.requestPasswordReset(
+        input.email
+      );
+
+    if (issued !== null) {
+      await emailService.sendPasswordResetOtpEmail(
+        issued.email,
+        issued.otp,
+        Math.floor(OTP_EXPIRY_SECONDS / 60)
+      );
+    }
+
+    return {
+      success: true,
+      message:
+        "If an account exists with this email, a reset code has been sent.",
+      data: {
+        expiresInSeconds: OTP_EXPIRY_SECONDS,
+        resendCooldownSeconds: RESEND_COOLDOWN_SECONDS,
+      },
+    };
+  }
+
+  /**
+   * Verifies a 6-digit password reset OTP and returns a short-lived reset token.
+   */
+  async verifyResetOtp(
+    input: VerifyResetOtpRequest
+  ): Promise<VerifyResetOtpResponse> {
+    return this.passwordResetService.verifyResetOtp(
+      input.email,
+      input.otp
+    );
+  }
+
+  /**
+   * Resets the user's password using a valid one-time reset token and revokes
+   * all active sessions.
+   */
+  async resetPassword(
+    input: ResetPasswordRequest
+  ): Promise<{ success: boolean; message: string }> {
+    await this.passwordResetService.resetPassword(
+      input.resetToken,
+      input.newPassword
+    );
+
+    return {
+      success: true,
+      message:
+        "Password reset successfully. Please sign in with your new password.",
     };
   }
 

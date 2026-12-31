@@ -362,4 +362,177 @@ router.post(
   AuthController.logout
 );
 
+/**
+ * @swagger
+ * /api/v1/auth/forgot-password:
+ *   post:
+ *     summary: Request a 6-digit password reset OTP via email.
+ *     description: >
+ *       Public endpoint. Generates a cryptographically random 6-digit OTP
+ *       (HMAC-SHA256 hashed, 10-minute expiry), invalidates any prior unused
+ *       OTP for the email, and enforces a silent 60-second resend cooldown.
+ *
+ *       Always returns 200 with a generic message even if the email does not
+ *       exist to prevent email enumeration.
+ *     tags:
+ *       - Authentication
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - email
+ *             properties:
+ *               email:
+ *                 type: string
+ *                 format: email
+ *                 example: evans@gmail.com
+ *     responses:
+ *       200:
+ *         description: Reset code request processed (generic response).
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: "If an account exists with this email, a reset code has been sent."
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     expiresInSeconds:
+ *                       type: integer
+ *                       example: 600
+ *                     resendCooldownSeconds:
+ *                       type: integer
+ *                       example: 60
+ *       400:
+ *         description: Validation error (invalid email format).
+ */
+router.post(
+  "/forgot-password",
+  AuthController.forgotPassword
+);
+
+/**
+ * @swagger
+ * /api/v1/auth/verify-reset-otp:
+ *   post:
+ *     summary: Verify a 6-digit password reset OTP and issue a one-time reset token.
+ *     description: >
+ *       Public endpoint. Validates the latest unused OTP for the email using
+ *       constant-time comparison inside a Firestore transaction. Locks and
+ *       invalidates the OTP after 5 failed attempts. On success, issues a
+ *       short-lived one-time `resetToken` (valid for 10 minutes).
+ *     tags:
+ *       - Authentication
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - email
+ *               - otp
+ *             properties:
+ *               email:
+ *                 type: string
+ *                 format: email
+ *                 example: evans@gmail.com
+ *               otp:
+ *                 type: string
+ *                 pattern: "^[0-9]{6}$"
+ *                 example: "482910"
+ *     responses:
+ *       200:
+ *         description: OTP verified successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: OTP verified successfully
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     resetToken:
+ *                       type: string
+ *                     expiresInSeconds:
+ *                       type: integer
+ *                       example: 600
+ *       400:
+ *         description: Invalid, expired, or locked OTP, or validation error.
+ */
+router.post(
+  "/verify-reset-otp",
+  AuthController.verifyResetOtp
+);
+
+/**
+ * @swagger
+ * /api/v1/auth/reset-password:
+ *   post:
+ *     summary: Reset password using a verified one-time reset token.
+ *     description: >
+ *       Public endpoint. Validates that `resetToken` is unused and unexpired,
+ *       enforces the same password policy as `/api/v1/auth/register` (min 8
+ *       characters, uppercase, lowercase, number, and special character),
+ *       updates the user's password hash atomically, consumes the reset token,
+ *       and revokes all active refresh tokens and device sessions for that user.
+ *     tags:
+ *       - Authentication
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - resetToken
+ *               - newPassword
+ *             properties:
+ *               resetToken:
+ *                 type: string
+ *               newPassword:
+ *                 type: string
+ *                 format: password
+ *                 example: NewPassword@123
+ *     responses:
+ *       200:
+ *         description: Password reset successfully.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 message:
+ *                   type: string
+ *                   example: Password reset successfully. Please sign in with your new password.
+ *       400:
+ *         description: Invalid/expired/used reset token or weak password.
+ *       403:
+ *         description: Account suspended or deactivated.
+ *       404:
+ *         description: User not found.
+ */
+router.post(
+  "/reset-password",
+  AuthController.resetPassword
+);
+
 export default router;

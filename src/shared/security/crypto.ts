@@ -41,3 +41,33 @@ export function generateVerificationCode(
 
   return code;
 }
+
+/**
+ * Computes an HMAC-SHA256 hex digest using the provided secret.
+ */
+export function hmacHash(
+  value: string,
+  secret: string
+): string {
+  return crypto
+    .createHmac("sha256", secret)
+    .update(value)
+    .digest("hex");
+}
+
+/**
+ * Compares two hex digests in constant time to prevent timing attacks.
+ */
+export function timingSafeEqualHex(
+  a: string,
+  b: string
+): boolean {
+  const bufA = Buffer.from(a, "hex");
+  const bufB = Buffer.from(b, "hex");
+
+  if (bufA.length === 0 || bufA.length !== bufB.length) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(bufA, bufB);
+}

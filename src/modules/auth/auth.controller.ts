@@ -20,10 +20,15 @@ import {
   resendVerificationSchema,
   refreshTokenSchema,
   logoutSchema,
+  forgotPasswordSchema,
+  verifyResetOtpSchema,
+  resetPasswordSchema,
 } from "./auth.validator";
 
 import { RefreshTokenRepository } from "../refresh-tokens/refresh-token.repository";
 import { DeviceSessionRepository } from "../device-sessions/device-session.repository";
+import { PasswordResetRepository } from "../password-resets/password-reset.repository";
+import { PasswordResetService } from "../password-resets/password-reset.service";
 
 import {
   emailVerificationService,
@@ -33,14 +38,26 @@ import { AppError } from "../../shared/errors/app-error";
 import { ErrorCodes } from "../../shared/errors/error-codes";
 
 
+const userRepository = new UserRepository(db);
+const refreshTokenRepository = new RefreshTokenRepository(db);
+const deviceSessionRepository = new DeviceSessionRepository(db);
+const passwordResetService = new PasswordResetService(
+  db,
+  new PasswordResetRepository(db),
+  userRepository,
+  refreshTokenRepository,
+  deviceSessionRepository
+);
+
 const authService = new AuthService(
-  new UserRepository(db),
+  userRepository,
   new MembershipRepository(db),
   new OrganizationRepository(db),
   new AuditLogRepository(db),
-  new RefreshTokenRepository(db),
-  new DeviceSessionRepository(db),
-  emailVerificationService
+  refreshTokenRepository,
+  deviceSessionRepository,
+  emailVerificationService,
+  passwordResetService
 );
 
 export class AuthController {
@@ -179,6 +196,74 @@ export class AuthController {
       const input = logoutSchema.parse(req.body);
 
       const result = await authService.logout(input);
+
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /api/v1/auth/forgot-password
+   *
+   * Sends a 6-digit password reset OTP if the account exists and is eligible.
+   */
+  static async forgotPassword(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const input = forgotPasswordSchema.parse(req.body);
+
+      const result = await authService.forgotPassword(input);
+
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /api/v1/auth/verify-reset-otp
+   *
+   * Verifies a 6-digit reset OTP and returns a short-lived one-time reset token.
+   */
+  static async verifyResetOtp(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const input = verifyResetOtpSchema.parse(req.body);
+
+      const result = await authService.verifyResetOtp(input);
+
+      res.status(200).json({
+        success: true,
+        message: "OTP verified successfully",
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /api/v1/auth/reset-password
+   *
+   * Resets a user's password with a valid one-time reset token and revokes
+   * all active refresh tokens.
+   */
+  static async resetPassword(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const input = resetPasswordSchema.parse(req.body);
+
+      const result = await authService.resetPassword(input);
 
       res.status(200).json(result);
     } catch (error) {

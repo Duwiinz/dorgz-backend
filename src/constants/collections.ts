@@ -23,6 +23,7 @@ export const Collections = {
   REFRESH_TOKENS: "refresh_tokens",
   DEVICE_SESSIONS: "device_sessions",
   EMAIL_VERIFICATIONS: "email_verifications",
+  PASSWORD_RESETS: "password_resets",
 
   // Audit
   AUDIT_LOGS: "audit_logs",
