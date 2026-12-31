@@ -65,11 +65,9 @@ export class OrganizationModuleService {
     const resolved = await Promise.all(
       filtered.map(async (org): Promise<PublicOrganization> => {
         const memberCount =
-          org.memberCount !== undefined
-            ? org.memberCount
-            : await this.memberships.countActiveByOrganization(
-                org.id
-              );
+          await this.memberships.countActiveByOrganization(
+            org.id
+          );
 
         return {
           ...org,

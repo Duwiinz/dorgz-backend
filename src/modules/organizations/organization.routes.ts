@@ -21,8 +21,8 @@ const router = Router();
  *       and live active member counts. Never exposes bank details, executive
  *       contacts, owner IDs, or emails.
  *
- *       Uses the stored `memberCount` field when present, and falls back to a
- *       server-side Firestore aggregation count for older documents that lack it.
+ *       `memberCount` is always computed live from active memberships via
+ *       Firestore server-side aggregation so it never returns stale values.
  *     tags:
  *       - Organizations
  *     parameters:
